@@ -166,7 +166,7 @@ two, **Velocity** and **Cinematic**, and as many of the person's own as they mak
 
 The medium window the shell opens once this PC is signed in, in place of the main window, until the person finishes or
 closes it; Settings › "Set them up again" opens it again. It sets the defaults for every video, one step after another:
-Look, Speed, Effects, Transitions, Gun cam, Finish. There is no short way through and nothing to skip.
+Look, Speed, Effects, Transitions, Gun cam, Clips, Finish. There is no short way through and nothing to skip.
 
 - **Layout** (960×640 down to 760×540, see [Window sizes](#window-sizes)): a 56px header (the signature at 120 as the
   `<h1>`, the kicker "Your defaults", and the steps as text buttons on the right, the current one in gold with a 2px accent
@@ -174,12 +174,12 @@ Look, Speed, Effects, Transitions, Gun cam, Finish. There is no short way throug
   standfirst and the choices, scrolling by itself where it does not fit; the example on the right, 16:9, as large as
   the space allows, with one line under it: "FIG. 3" in mono and a serif italic caption. Nothing else on the right.
   Effects and Transitions take the whole width instead, with an example over each option (transitions four in a row, three under
-  860px). A 60px footer: the back button, the gold button last.
+  860px); Clips does too, with no examples. A 60px footer: the back button, the gold button last.
 - **The steps:** "Pick a look for your videos." (Velocity, Cinematic and Your own), then Speed, Effects, Transitions and
   Gun cam, for a look of one's own too: they apply on top of it, as More settings do. "Next: Speed" goes on, Back goes
   back, and the header goes to any step reached before. Finish says the choices as one sentence ("They use Velocity at
-  Snap speed, with all nine effects, all seven transitions made from your clips, and the gun cam on the drop."), each
-  word a way back to its step, and has **Open MontCS**.
+  Snap speed, with all nine effects, all seven transitions made from your clips, and the gun cam on the drop. MontCS
+  records every kind of clip, one of them headshots only."), each word a way back to its step, and has **Open MontCS**.
 - **Effects** shows every effect at once, each as a before and an after in one loop, on cards at least 280px wide, so that
   both fit on the screen at once, with a line under the name saying what to look for. At full speed and under the others most effects cannot be seen, so each is
   shown by itself and in the way that brings it out, never stronger than in Velocity: zoom, shake and flash on a still, 5
@@ -187,6 +187,8 @@ Look, Speed, Effects, Transitions, Gun cam, Finish. There is no short way throug
   sound. Before is above after, but for colour and sharpening, where a line sweeps over one picture.
   **Transitions** shows every transition at once. One that is unticked dims its example. **Gun cam** shows only gun cam
   footage, and only first person once "First person only" is picked.
+- **Clips** is a list of the kinds of clips to record (2k, 3k, 4k, 5k, Smoke kill, Wallbang): a checkbox each, and at the end
+  of its line a "Headshots only" switch, turned off with the kind. All are on at first, 2k with headshots only. At least one has to be picked to go on.
 - **Examples change only when something is picked.** Pointing at an option or scrolling never
   changes or restarts one, here or in the look editor. Examples are short 16:9 loops of one sample clip (a
   transition it does not offer uses another that does), rendered by MontCS
@@ -208,7 +210,7 @@ Look, Speed, Effects, Transitions, Gun cam, Finish. There is no short way throug
   (`utils/speed.ts`), from the timings the engine reports.
 - **Saving:** nothing is kept until "Open MontCS": then the look becomes the default (a look of one's own is kept
   first; if it cannot be, a toast says why and the window stays), and the speed, effects and
-  transitions go where More settings keeps them. Closing the window changes nothing. Either way the shell shows the main window, and its page takes the defaults.
+  transitions go where More settings keeps them. The kinds of clips go to the engine (`data/capture.json`). Closing the window changes nothing. Either way the shell shows the main window, and its page takes the defaults.
 
 ## The library
 
@@ -224,9 +226,18 @@ the page, hidden, because the preview draws on its canvases; the preview pauses,
   to filter by (one with a single choice is left out), and the order. A filter that is on has an accent edge, and how many
   fit is said, with Clear filters. They stay while the app is open. A link clears those of the shelf it goes to, so what it
   opens always shows.
+- **Clips to capture,** over the clips, opens a slideover with the setup window's list (`ClipKinds`). Each change is kept at
+  once, as long as one kind is picked.
+- **Never use clip,** in a clip's column and in the timeline's clip sentence, keeps it out of every new video; it stays in
+  the library, with "Use this clip again". Remove clip, in the timeline
+  only, is for the video being made.
 - **Watching** (`LibraryPlayer`): the picture in the column, with a play mark, is the button, and the video takes its
   place. A clip's is at the very top, over its headline, with a menu when there are more recordings of it. It starts as loud
   as the preview, and they share their volume.
+- **Which clips** is the first menu over the clips, with counts: Usable clips, Published, Excluded by you, and Excluded by
+  settings for those the clips to capture leave out (`leftOut` in `utils/format.ts`). All but the first are in it only while
+  they have clips, and alone the first needs no menu. The column of an excluded clip says why first, beside a warning edge,
+  with the button that changes it. Clear filters leaves this choice as it is.
 - **Pictures** (`LibraryThumb`) are 16:9, with a vertical video whole between black sides. A clip that is not recorded is
   striped and says so. No other picture ever takes its place.
 - **Details** are facts a line each (`LibraryFacts`), under serif headings with a rule above. What a recording or an
@@ -343,7 +354,7 @@ your clips are accent bars; ordinary cuts are Outline bars, so the two differ in
 - Colour and opacity change in 150ms. Nothing moves more than 200ms. Layout never animates while a video plays.
   With `prefers-reduced-motion`, nothing animates.
 - Words are preferred to icons: "Vol.", "View", "Library". Icons appear only where a word will not fit: play and
-  pause, full screen. Those are Lucide (`i-lucide-*`), with an `aria-label` and a tooltip with the same words.
+  pause, full screen. Move earlier and Move later have a chevron beside their words, on the side the clip goes. Those are Lucide (`i-lucide-*`), with an `aria-label` and a tooltip with the same words.
 
 ## The signature
 
@@ -410,7 +421,7 @@ Use Nuxt UI components in these variants. Shared `ui` presets go in `ui/app/app.
 | Part | Component | Looks | When |
 |---|---|---|---|
 | Gold button | `GoldButton` (a native `<button>` with `.gold-edge`); `large` in the column | the gold edge, gold text, 40 high in the masthead, 44 in the column | the one next step. A verb and its object: "Export video", "Find song" |
-| Outline button | `UButton variant="outline"` | Outline edge, 40; small (28 to 32) in rows and toolbars; Error text to delete | every action but the one next step: Done, Use in this video, More settings, Leave out. It is the default `UButton` (`app.config.ts`) |
+| Outline button | `UButton variant="outline"` | Outline edge, 40; small (28 to 32) in rows and toolbars; Error text to delete | every action but the one next step: Done, Use in this video, More settings, Remove clip. It is the default `UButton` (`app.config.ts`) |
 | Back button | `BackButton` (`UButton color="primary" variant="soft"`, Lucide arrow-left) | gold text on a gold tint | the one way back, at the top of what it leaves or first in a footer. It says where to: "Back to all looks" |
 | Text button | `UButton variant="link"` | muted; paper on hover | only the masthead's places: Library, Looks, Settings |
 | Word | a `<button>` in the sentence | underlined in dark gold; italic, with the accent underline, while open | a setting ([The sentence](#the-sentence)) |
@@ -470,6 +481,8 @@ While a job runs, the sentence still works. Export video stays in the masthead, 
   first."
 - In serif headlines, numbers under ten are words ("Four kills", "Recording seven clips."). Everywhere else they
   are digits, and times are m:ss in mono.
+- When every kill of a clip is a headshot, they are HS kills: "2 HS kills", "Two HS kills" (`kills` and `killsInWords` in
+  `utils/format.ts`).
 - Use the same names everywhere: Clips, Song, Look, Looks, Length, Formats, Library, Exports, Settings, More settings, Big
   kill messages, Safe zones.
 - Buttons start with a verb. Never "OK", "Submit" or "Click here".
@@ -526,14 +539,15 @@ engine's tests.
   - clips that are not recorded yet, and the sentence of one whose gun cam is not;
   - a clip that cannot be shown, and its sentence;
   - More settings; the View menu with safe zones on; the key;
-  - the library: exports, one from before its details were kept, clips, filtered, filtered to none, a recording that cannot be
+  - a clip that is never used;
+  - the library: exports, one from before its details were kept, clips, the clips to capture, filtered, filtered to none, a recording that cannot be
     played, one that cannot be read, a clip that is not recorded, a match opened by its link, songs; empty; and in the smallest window;
   - each slideover (Looks, Settings); editing a look of one's own, a setting of it picked, a name
     MontCS keeps, the look word's choices with one, adding a shared look, and one that cannot be read;
   - ready, a seam and first run in the smallest window (720×560);
   - the sign-in window, alone and with an error; the prompt window;
   - the setup window: the look, a look of one's own (with a setting picked, a name MontCS keeps, and its Speed step),
-    each step, another speed; the look, Speed and Effects in its smallest size (760×540);
+    each step, another speed, no kind of clip picked, one for headshots only; the look, Speed, Effects and Clips in its smallest size (760×540);
   - ready with motion, where the signature is the WebGL sticker.
 - **Rules:** tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` and `best-practice`. A violation fails the
   job. "Needs review" results are listed at the end of the log for a person to check; they do not fail it. Most are

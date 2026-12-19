@@ -191,6 +191,15 @@ function leaveOut(id: string) {
   if (choice.order) choice.order = choice.order.filter((x: string) => x !== id)
   plan()
 }
+/** Whether a clip stays out of every new video, kept by the engine; leaveOut is only for this one. */
+const setNever = (id: string, never: boolean) => act(async () => {
+  await api(`/clips/${id}/never`, { json: { never } })
+  if (never && draft.value?.shots.some((s: any) => s.id === id)) {
+    pin()
+    toast?.add({ title: 'Clip excluded from new videos', description: 'It stays in your library, under Clips.', actions: [{ label: 'Undo', onClick: () => setNever(id, false) }] })
+  }
+  await refresh(); await plan()
+})
 function addSpare(id: string, after: number) {
   const ids = order(), at = ids.indexOf(draft.value.shots[after]?.id.split('~')[0])
   ids.splice(after < 0 ? ids.length - 1 : at + 1, 0, id)
@@ -242,6 +251,6 @@ export function useMontage() {
     state, draft, problem, stopped, connect, offerUpdate, selected, openStep, shelf, showIn, openWord, safeZones, songInfo, preview, time, span, playState, volume, copying, choice, changed,
     length, lengthName, setLength, setDefaultLength, lookId, setLook, takeDefaults,
     api, act, refresh, plan, start, exportVideo, undo, keepLook, clip, cut, named,
-    move, leaveOut, addSpare, setCut, setCam, setEmphasis, moveDrop, take, download,
+    move, leaveOut, setNever, addSpare, setCut, setCam, setEmphasis, moveDrop, take, download,
   }
 }

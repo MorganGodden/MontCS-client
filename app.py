@@ -52,6 +52,8 @@ DEMOS, MUSIC, OUT, PREVIEW = DATA / "demos", DATA / "music", DATA / "out", DATA 
 THUMBS = DATA / "thumbs"  # the library's pictures of recordings and finished videos, made when first asked for
 EXAMPLES = DATA / "examples"  # the setup window's example loops (ui/app/utils/examples.ts names them)
 LOOKS = DATA / "looks.json"  # the person's own looks and the default look, with the rest of their library
+CAPTURE = DATA / "capture.json"  # which kinds of clips to record, as the setup window sets it
+NEVER = DATA / "never.json"  # the ids of clips the person never wants in a video
 SIZES = (10, 25, 50, 100)  # MB
 AUDIO_TYPES = {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".opus", ".webm", ".aac"}
 # Song search and links: yt-dlp needs a JavaScript runtime to read YouTube. Without both, only files can be added.
@@ -185,13 +187,27 @@ def offers(clip_id):
     return found if not found or found.get("version") == moves.VERSION else {}
 
 
+def capture():
+    """Which kinds of clips to record: until the person says otherwise all of them, but 2ks only with headshots."""
+    return json.loads(CAPTURE.read_text()) if CAPTURE.exists() else dict.fromkeys(csdm.CAPTURE_KINDS, "all") | {"2k": "headshots"}
+
+
+def never_used():
+    return set(json.loads(NEVER.read_text())) if NEVER.exists() else set()
+
+
 def library():
-    """Every clip. Published videos use theirs up, clips in unpublished ones can be used again."""
+    """Every clip new videos may use (captured: of a kind the person wants, and not one to never use), and the others that
+    are recorded, in a video or never to be used: they only stay in the library. Published videos use their clips up, clips in unpublished ones can be
+    used again."""
     finished = videos()
     used = {i for v in finished if v["published"] for i in v["clips"]}
     reused = {i for v in finished for i in v["clips"]} - used
+    wanted, never = capture(), never_used()
     return [{**c, "clip": clip_file(c), "used": c["id"] in used, "reused": c["id"] in reused,
-             "offers": offers(c["id"])} for m in matches() for c in m["clips"]]
+             "captured": csdm.captured(c, wanted) and c["id"] not in never, "never": c["id"] in never,
+             "offers": offers(c["id"])} for m in matches() for c in m["clips"]
+            if csdm.captured(c, wanted) or c["id"] in used | reused | never or clip_file(c).exists()]
 
 
 def songs():
@@ -268,7 +284,7 @@ def choose(body):
     emphasis = body.get("emphasis") or {}  # by clip id; only the rendering reads it, so the server does not get it
     if not isinstance(emphasis, dict) or not all(isinstance(on, bool) for on in emphasis.values()):
         raise ValueError("Unknown kill message choice")
-    usable = [c for c in library() if not c["used"] and c["id"] not in left_out]
+    usable = [c for c in library() if c["captured"] and not c["used"] and c["id"] not in left_out]
     # The planner is on the server: it gets what it reads of each clip (no files), the songs' beats and the choices.
     best = remote.plan({
         "choice": {"song": song, "style": style, "timing": timing, "off": off, "drop": drop, "order": body.get("order"),
@@ -293,11 +309,11 @@ def problem(body, best, usable, all_songs):
     """Why this can't be a video yet, or an empty string."""
     seconds, want = best["seconds"], best["minimum"]
     if seconds > best["maximum"] and body.get("order"):
-        return f"That is over {best['maximum']} seconds. Leave a clip out."
+        return f"That is over {best['maximum']} seconds. Remove a clip."
     if seconds >= want:
         return ""
     if not usable:
-        return "You have no unused clips."
+        return "You have no unused clips of the kinds you capture."
     if not best["line"]:
         return "The song is too short around the drop. Move the drop or pick another song."
     if len(best["clips"]) < len(usable):
@@ -376,14 +392,21 @@ def bad_request(error):
 
 @app.get("/state")
 def state():
-    clips = [{k: c[k] for k in ("id", "demo", "map", "date", "round", "kills", "weapons", "tags", "score", "used", "reused")}
+    clips = [{k: c[k] for k in ("id", "demo", "map", "date", "round", "kills", "weapons", "tags", "score", "used", "reused", "captured", "never")}
              | {"kills": len(c["kills"]), "seconds": (c["end"] - c["start"]) / csdm.TICK, "recorded": is_recorded(c), "file": c["clip"].name,
                 "ready": (PREVIEW / f"{c['id']}.mp4").exists(), "failed": (c["id"], None) in broken} for c in library()]
     return jsonify(clips=clips, matches=[{k: m[k] for k in m if k != "clips"} for m in matches()], songs=songs(),
                    videos=[{k: v[k] for k in v if k != "made"} for v in videos()], jobs=[job_view(j) for j in jobs[-12:]], sizes=SIZES, effects=edit.EFFECTS, moves=moves.MOVES, ordinary=ORDINARY_NAMES,
                    shapes=edit.SHAPES, angles=guncam.NAMES, links=LINKS, licensed=remote.licensed(),
-                   minimum=edit.MIN_SECONDS, maximum=edit.MAX_SECONDS, lengths=edit.LENGTHS, looks=edit.LOOKS, timings=edit.TIMINGS,
+                   minimum=edit.MIN_SECONDS, maximum=edit.MAX_SECONDS, lengths=edit.LENGTHS, looks=edit.LOOKS, timings=edit.TIMINGS, capture=capture(),
                    styles={name: [e for e in edit.EFFECTS if edit.preset_without(name)[e]] for name in edit.PRESETS})
+
+
+def write_whole(path, value):
+    """Writes a setting's file whole or not at all."""
+    part = path.with_suffix(".json.part")
+    part.write_text(json.dumps(value))
+    part.replace(path)
 
 
 @app.get("/looks")
@@ -398,10 +421,30 @@ def own_looks():
 def keep_looks():
     """Keeps the person's own looks and the default look, all of them at once, once they are all usable."""
     kept = edit.check_looks(request.get_json(silent=True))
-    part = LOOKS.with_suffix(".json.part")
-    part.write_text(json.dumps(kept))
-    part.replace(LOOKS)  # whole or not at all
+    write_whole(LOOKS, kept)
     return jsonify(**kept, kept=True)
+
+
+@app.post("/capture")
+def keep_capture():
+    """Keeps which kinds of clips to record, for the next recordings."""
+    wanted = request.get_json()
+    if not isinstance(wanted, dict) or set(wanted) != set(csdm.CAPTURE_KINDS) or not all(how in csdm.CAPTURES for how in wanted.values()):
+        raise ValueError("Unknown clips to capture")
+    if set(wanted.values()) == {"off"}:
+        raise ValueError("Pick at least one kind of clip")
+    write_whole(CAPTURE, wanted)
+    return jsonify(ok=True)
+
+
+@app.post("/clips/<clip_id>/never")
+def set_never(clip_id):
+    """Whether a clip stays out of every new video. It keeps its recording and its place in the library."""
+    if not any(c["id"] == clip_id for c in library()):
+        abort(404)
+    never = never_used() - {clip_id} | ({clip_id} if request.get_json()["never"] is True else set())
+    write_whole(NEVER, sorted(never))
+    return jsonify(ok=True)
 
 
 @app.get("/license")
@@ -743,7 +786,7 @@ def prepare_cameras(clips, progress):
 
 def more_clips(more, known):
     """Clips to record that the video may not need: "all" there are, or the "new" ones, of matches not in known."""
-    return [c for c in library() if not c["used"] and (more == "all" or more == "new" and c["demo"] not in known)]
+    return [c for c in library() if c["captured"] and not c["used"] and (more == "all" or more == "new" and c["demo"] not in known)]
 
 
 @app.post("/start")
@@ -809,7 +852,7 @@ def export():
             raise ValueError(best["problem"])
         for n, c in enumerate(best["clips"], 1):
             if why := why_broken(c):
-                raise ValueError(f"Clip {n} cannot be shown. {why} Leave it out or try again.")
+                raise ValueError(f"Clip {n} cannot be shown. {why} Remove it or try again.")
         if to_record(best["clips"]):
             raise ValueError("Some of these clips are not recorded yet")
         return best

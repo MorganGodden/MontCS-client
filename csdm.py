@@ -34,6 +34,8 @@ SILENT = "CS2-montage-silent"
 GB_PER_SECOND = 1.0  # measured: 0.95 GB of raw frames per recorded second at 1080p120
 LATE = 4  # measured: recordings show and play everything this many ticks earlier than the demo says
 SPLIT_GAP, LEAD, TAIL = 6 * TICK, 3 * TICK, 2 * TICK
+CAPTURE_KINDS = ("2k", "3k", "4k", "5k", "smoke", "wallbang")  # 5k: five or more; the last two are tags of find_clips
+CAPTURES = ("all", "headshots", "off")  # headshots: only when every kill of the clip is one
 FEED_LASTS, OWN_FEED_LASTS = 5.7, 8.2  # seconds a killfeed row stays (measured: 5.25 and 7.85) and the next ones take to move up
 # Model weights by file name: where they come from and their sha256. Licences: beat_this MIT, SAM Apache-2.0,
 # torchvision's Mask R-CNN none stated (trained on COCO).
@@ -349,6 +351,14 @@ def find_clips(match, me):
                           "score": round(score, 1), "tags": tags,
                           "weapons": list(dict.fromkeys(k["weaponName"] for k in g))})
     return clips
+
+
+def captured(clip, wanted):
+    """Whether a clip is of a kind the person wants recorded. wanted: each of CAPTURE_KINDS to one of CAPTURES."""
+    n = len(clip["kills"])
+    kinds = {f"{min(n, 5)}k", *(tag.split()[-1] for tag in clip["tags"])}
+    headshots = (f"{n}x headshot" if n > 1 else "headshot") in clip["tags"]  # every kill is one
+    return any(wanted.get(k) == "all" or wanted.get(k) == "headshots" and headshots for k in kinds)
 
 
 # --- Recording -----------------------------------------------------------

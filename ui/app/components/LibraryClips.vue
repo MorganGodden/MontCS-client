@@ -1,16 +1,23 @@
 <script setup lang="ts">
-// The library's clips: every one of them, the one picked to watch, and how it was recorded.
-const { state, shelf, showIn, api } = useMontage()
-const use = (c: any) => c.used ? 'Published' : c.reused ? 'In an export' : 'Not in an export'
+// The library's clips: the usable ones, the published ones or those excluded from new videos; the one picked to watch, and how it was recorded.
+const { state, shelf, showIn, api, act, refresh, setNever, clip } = useMontage()
+// --- Which of them, among the filters: the first is always there, the others while there is something on them
+const GROUPS: [string, string][] = [['usable', 'Usable clips'], ['published', 'Published'], ['you', 'Excluded by you'], ['settings', 'Excluded by settings']]
+const groupOf = (c: any) => c.never ? 'you' : c.used ? 'published' : leftOut(c) ? 'settings' : 'usable'
+const groups = computed(() => GROUPS.map(([value, label]) => ({ value, label, count: state.value.clips.filter((c: any) => groupOf(c) === value).length }))
+  .filter(g => g.count || g.value === 'usable').map(g => ({ value: g.value, label: `${g.label} (${g.count})` })))
+const opened = ref('usable')
+const group = computed({ get: () => groups.value.some(g => g.value === opened.value) ? opened.value : 'usable', set: (g) => { opened.value = g } })
+// a link to a clip opens its group; a clip that moves to another group leaves this one open
+watch(() => shelf.clips, (id) => { const c = clip(id); if (c) opened.value = groupOf(c) }, { immediate: true })
 const newest = (a: any, b: any) => b.date.localeCompare(a.date) || a.demo.localeCompare(b.demo) || a.round - b.round
-const { shown, tools } = useShelfList('clips', () => state.value.clips, c => [headline(c), kills(c), c.tags, shortDate(c.date)], [
+const { shown, tools } = useShelfList('clips', () => state.value.clips.filter((c: any) => groupOf(c) === group.value), c => [headline(c), kills(c), c.tags, shortDate(c.date)], [
   { id: 'map', label: 'Map', all: 'All maps', of: c => mapName(c.map) },
   { id: 'weapon', label: 'Weapon', all: 'All weapons', of: c => c.weapons },
   { id: 'kills', label: 'Kills', all: 'Any kills', of: c => plural(c.kills, 'kill') },
   // "2x headshot" and "1v3 clutch" are a headshot and a clutch
   { id: 'kind', label: 'Kind', all: 'All kinds', of: c => c.tags.map((t: string) => t.replace(/^\d+(x|v\d+) /, '').replace(/^./, x => x.toUpperCase())) },
   { id: 'recorded', label: 'Recording', all: 'Recorded or not', of: c => c.recorded ? 'Recorded' : none(c) },
-  { id: 'use', label: 'Use', all: 'Used or not', of: use },
 ], [
   { label: 'Newest first', by: newest }, { label: 'Oldest first', by: (a, b) => a.date.localeCompare(b.date) || newest(a, b) },
   { label: 'Best rated first', by: (a, b) => b.score - a.score }, { label: 'Most kills first', by: (a, b) => b.kills - a.kills || newest(a, b) },
@@ -33,6 +40,18 @@ watch([() => picked.value?.id, () => picked.value?.recorded, done], async ([id],
     if (id === picked.value?.id) about.value = got
   } catch (e: any) { if (id === picked.value?.id) problem.value = e.message }
 }, { immediate: true })
+
+// --- The kinds of clips to capture: kept at each change, as long as one is picked
+const picking = ref(false), capture = ref<Capture>({})
+watch(picking, (on) => { if (on) capture.value = state.value.capture })
+function setCapture(wanted: Capture) {
+  capture.value = wanted
+  if (!kindsPicked(wanted).length) return
+  act(async () => {
+    try { await api('/capture', { json: wanted }) } catch (e) { capture.value = state.value.capture; throw e }
+    await refresh()
+  })
+}
 
 const camera = (r: any) => {
   const from = state.value.angles[r.angle]?.toLowerCase()
@@ -59,18 +78,39 @@ const facts = computed<[string, string][]>(() => {
 
 <template>
   <LibraryShelf label="Clips" :title="picked && headline(picked)">
-    <LibraryTools :tools="tools" />
+    <div class="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <UButton class="h-10 px-4 text-highlighted" @click="picking = true">Clips to capture</UButton>
+      <span class="text-[13px] text-muted">New videos only use the kinds you pick.</span>
+    </div>
+    <USlideover
+      v-model:open="picking" title="Clips to capture" description="A clip is captured when it fits any of these. Headshots only: just when every kill in it is a headshot."
+      :ui="{ content: 'sm:max-w-[560px] bg-elevated', title: 'font-serif text-[30px] font-normal text-highlighted', description: 'text-[13px] text-muted' }"
+    >
+      <template #body>
+        <ClipKinds :model-value="capture" @update:model-value="setCapture" />
+        <p class="mt-3 text-[13px] text-muted">New videos only use these. Other clips you have already recorded stay in your library.</p>
+      </template>
+    </USlideover>
     <p v-if="!state.clips.length" class="text-muted">No clips yet. They come from your matches.</p>
-    <ul class="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-4 gap-y-6">
-      <li v-for="c in shown" :key="c.id">
-        <button type="button" :aria-current="c.id === picked.id || undefined" class="group block w-full cursor-pointer rounded-[4px] text-start" @click="shelf.clips = c.id">
-          <LibraryThumb :src="c.recorded ? thumbUrl('clips', c.file) : undefined" :none="none(c)" class="group-aria-[current]:ring-2 group-aria-[current]:ring-primary" />
-          <span class="mt-2 block text-sm text-highlighted">{{ kills(c) }}, {{ c.weapons.join(', ') }}</span>
-          <span class="block text-[13px] text-muted">{{ mapName(c.map) }}, round {{ c.round }}</span>
-          <span class="block font-mono text-xs text-dimmed">{{ shortDate(c.date) }} · {{ clock(c.seconds) }}</span>
-        </button>
-      </li>
-    </ul>
+    <template v-else>
+      <LibraryTools :tools="tools">
+        <USelect
+          v-if="groups.length > 1" v-model="group" :items="groups" :aria-label="`Which clips: ${groups.find(g => g.value === group)?.label}`"
+          class="h-8 text-sm" :class="{ 'ring-primary': group !== 'usable' }" :ui="{ content: 'min-w-fit' }"
+        />
+      </LibraryTools>
+      <p v-if="!tools.all" class="text-muted">You have no usable clips right now. Your other clips are in the first menu above.</p>
+      <ul class="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-4 gap-y-6">
+        <li v-for="c in shown" :key="c.id">
+          <button type="button" :aria-current="c.id === picked.id || undefined" class="group block w-full cursor-pointer rounded-[4px] text-start" @click="shelf.clips = c.id">
+            <LibraryThumb :src="c.recorded ? thumbUrl('clips', c.file) : undefined" :none="none(c)" class="group-aria-[current]:ring-2 group-aria-[current]:ring-primary" />
+            <span class="mt-2 block text-sm text-highlighted">{{ kills(c) }}, {{ c.weapons.join(', ') }}</span>
+            <span class="block text-[13px] text-muted">{{ mapName(c.map) }}, round {{ c.round }}</span>
+            <span class="block font-mono text-xs text-dimmed">{{ shortDate(c.date) }} · {{ clock(c.seconds) }}</span>
+          </button>
+        </li>
+      </ul>
+    </template>
     <template #top>
       <div class="mb-5">
         <LibraryPlayer v-model="watching" :src="file && fileUrl('clips', file)" :picture="file && thumbUrl('clips', file)" label="this clip" :none="none(picked)" />
@@ -81,6 +121,11 @@ const facts = computed<[string, string][]>(() => {
       </div>
     </template>
     <template #about>
+      <div v-if="leftOut(picked)" class="mb-5 grid justify-items-start gap-2.5 border-l-2 border-warning ps-3.5">
+        <p class="text-sm text-highlighted">{{ picked.never ? 'You excluded this clip, so new videos won\'t use it.' : 'Your Clips to capture settings exclude this clip, so new videos won\'t use it.' }}</p>
+        <UButton v-if="picked.never" @click="setNever(picked.id, false)">Use this clip again</UButton>
+        <UButton v-else @click="picking = true">Change the clips to capture</UButton>
+      </div>
       <LibraryFacts :rows="facts">
         <dt>Match</dt>
         <dd><LibraryLink v-if="match" @click="showIn('matches', match.id)">{{ matchName(match) }}</LibraryLink></dd>
@@ -103,6 +148,10 @@ const facts = computed<[string, string][]>(() => {
           </li>
         </ul>
       </section>
+      <div v-if="!picked.never && !picked.used" class="mt-7 grid justify-items-start gap-2 border-t border-default pt-4">
+        <UButton @click="setNever(picked.id, true)">Never use clip</UButton>
+        <p class="text-[13px] text-muted">Keeps it out of every new video. It stays here.</p>
+      </div>
     </template>
   </LibraryShelf>
 </template>

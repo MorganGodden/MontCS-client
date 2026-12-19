@@ -39,13 +39,11 @@ const card = computed(() => {
   if (shot.failed) return { title: kills(c), lines: [what, shot.failed], small: 'Cannot be shown' }
   return { title: kills(c), lines: [what], small: !shot.unrecorded ? 'Preparing the preview' : c.recorded ? 'Gun cam not recorded yet' : 'Not recorded yet' }
 })
-const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 /** The figure caption: the clip under the playhead, in words. */
 const caption = computed(() => {
   const d = draft.value, c = d?.shots.length && clip(d.shots[at.value].id)
   if (!c) return null
-  const who = c.kills === 1 ? kills(c) : `${NUM[c.kills]?.replace(/^./, x => x.toUpperCase()) ?? c.kills} kills`
-  return { fig: `${at.value + 1}/${d.shots.length}`, text: `${who} with the ${c.weapons.join(' and the ')}, ${mapName(c.map)}, round ${c.round}` }
+  return { fig: `${at.value + 1}/${d.shots.length}`, text: `${killsInWords(c)} with the ${c.weapons.join(' and the ')}, ${mapName(c.map)}, round ${c.round}` }
 })
 const zones = computed(() => SAFE_ZONES.find(z => z.id === safeZones.value)?.zones ?? null)
 const fullScreen = () => (shows('vertical') ? tall : wide).value?.enter()

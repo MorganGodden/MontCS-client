@@ -132,10 +132,21 @@ try {
   }
   const library = () => page.getByRole('button', { name: 'Library', exact: true }).click()
   const shelf = name => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
+  const group = async (name) => { await page.getByRole('combobox', { name: /^Which clips/ }).click(); await page.getByRole('option', { name: new RegExp(`^${name}`) }).click() }
   const about = page => page.locator('aside[aria-label^="About"]')
   await step('the library: exports', library)
   await step('the library: an export from before its details were kept', () => page.getByRole('button', { name: /^8 Dec|^Dec 8/ }).click())
   await step('the library: clips', () => shelf('Clips'))
+  await step('the library: a clip excluded by you', () => group('Excluded by you'))
+  await about(page).getByRole('button', { name: 'Use this clip again' }).waitFor({ timeout: 3000 })
+  await step('the library: a clip excluded by settings', () => group('Excluded by settings'))
+  await about(page).getByRole('button', { name: 'Change the clips to capture' }).waitFor({ timeout: 3000 })
+  await step('the library: the published clips', () => group('Published'))
+  await group('Usable clips')
+  await step('the library: the clips to capture', () => page.getByRole('button', { name: 'Clips to capture', exact: true }).click())
+  const [kept] = await Promise.all([page.waitForRequest(/\/capture/), page.getByRole('checkbox', { name: /^3k/ }).uncheck()])
+  if (kept.postDataJSON()['3k'] !== 'off') { failed++; console.log('✗ the library does not keep the clips to capture') }
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300)
   await step('the library: clips, filtered', async () => {
     await page.getByRole('combobox', { name: /^Weapon/ }).click(); await page.getByRole('option', { name: 'AK-47' }).click()
   })
@@ -143,6 +154,7 @@ try {
   await page.getByRole('button', { name: 'Clear filters' }).click()
   await step('the library: a clip that cannot be played', () => page.getByRole('button', { name: 'Watch this clip' }).click())
   await step('the library: a recording that cannot be read', () => page.getByRole('main').getByRole('button', { name: /^3 kills, M4A1-S/ }).click())
+  await group('Excluded by you')
   await step('the library: a clip that is not recorded', () => page.getByRole('main').getByRole('button', { name: /^Not recorded yet/ }).click())
   await step('the library: the match of a clip, by its link', () => about(page).getByRole('button', { name: /^Dust2/ }).click())
   if (await page.evaluate(() => document.activeElement?.id) !== 'picked') { failed++; console.log('✗ a link in the library does not move the focus to what it opens') }
@@ -150,7 +162,14 @@ try {
   await page.getByRole('button', { name: 'Back to your video' }).click()
   await open('matches'); await step('the library, empty', library)
   await step('the library: clips, with none', () => shelf('Clips'))
+  if (await page.getByRole('combobox', { name: /^Which clips/ }).count()) { failed++; console.log('✗ the menu of which clips shows without any') }
   await step('the library: matches, with none', () => shelf('Matches'))
+  await open('ready')
+  await step('a clip that is never used', async () => {
+    await page.locator('[role=option]').nth(3).click()
+    const [sent] = await Promise.all([page.waitForRequest(/\/never/), page.getByRole('button', { name: 'Never use clip' }).click()])
+    if (!sent.url().includes('/clips/c3/never') || sent.postDataJSON().never !== true) { failed++; console.log('✗ the wrong clip is never used') }
+  })
   await open('unrecorded'); await check('clips that are not recorded yet')
   await step('a clip whose gun cam is not recorded yet', () => page.locator('[role=option]').first().click())
   await open('failed'); await check('a clip that cannot be shown')
@@ -158,6 +177,7 @@ try {
   await open('ready', 'main', { width: 720, height: 560 }); await check('ready, in the smallest window')
   await step('a seam, in the smallest window', () => page.locator('button[aria-label^="Transition into"]').nth(1).click())
   await step('the library, in the smallest window', library)
+  await step('the library: clips, in the smallest window', async () => { await shelf('Clips'); await group('Excluded by settings') })
   await open('first-run', 'main', { width: 720, height: 560 }); await check('first run, in the smallest window')
   await open('signed-out', 'sign-in', { width: 480, height: 470 }); await check('the sign-in window')
   await step('the sign-in window, with an error', async () => {
@@ -180,10 +200,23 @@ try {
   await step('the setup window: effects', next)
   await step('the setup window: transitions', next)
   await step('the setup window: gun cam', next)
+  await step('the setup window: clips', next)
+  await step('the setup window: clips, none picked', async () => {
+    for (const box of await page.getByRole('checkbox').all()) await box.uncheck()
+  })
+  if (await page.getByRole('button', { name: /^Next: / }).isEnabled()) { failed++; console.log('✗ the setup window goes on with no kind of clip picked') }
+  await step('the setup window: clips, one for headshots only', async () => {
+    await page.getByRole('checkbox', { name: /^2k/ }).check(); await page.getByRole('switch').first().click()
+  })
   await step('the setup window: finish', next)
+  await page.getByRole('button', { name: /^one of six kinds: the clips/ }).waitFor({ timeout: 3000 })
+  const [sent] = await Promise.all([page.waitForRequest(/\/capture/), page.getByRole('button', { name: 'Open MontCS' }).click()])
+  if (JSON.stringify(sent.postDataJSON()) !== JSON.stringify({ '2k': 'headshots', '3k': 'off', '4k': 'off', '5k': 'off', smoke: 'off', wallbang: 'off' })) { failed++; console.log('✗ the clips picked are not the ones sent') }
   await open('ready', 'setup', { width: 760, height: 540 }); await check('the setup window, in its smallest size')
   await step('the setup window: speed, in its smallest size', next)
   await step('the setup window: effects, in its smallest size', next)
+  for (let i = 0; i < 2; i++) await next()
+  await step('the setup window: clips, in its smallest size', next)
   // with motion, the signature is the WebGL sticker (where the browser has WebGL2; otherwise the SVG again)
   await open('ready', 'main', undefined, true)
   await page.locator('header canvas').waitFor({ state: 'visible', timeout: 5000 }).catch(() => console.log('    (no WebGL2 here: the SVG signature)'))

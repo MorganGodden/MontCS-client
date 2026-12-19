@@ -3,7 +3,7 @@
 const { state, shelf, showIn, api, act, refresh, start, take } = useMontage()
 const busy = computed(() => state.value.jobs.some((j: any) => j.state === 'running') || !state.value.songs.length)
 const matches = computed(() => state.value.matches.map((m: any) => {
-  const mine = state.value.clips.filter((c: any) => c.demo === m.id), left = mine.filter((c: any) => !c.used && !c.failed).length
+  const mine = state.value.clips.filter((c: any) => c.demo === m.id), left = mine.filter((c: any) => c.captured && !c.used && !c.failed).length
   return { ...m, mine, left, text: mine.length ? `${plural(left, 'clip')} left of ${mine.length}` : 'no clips' }
 }))
 const result = (m: any) => !m.score ? [] : m.score[0] > m.score[1] ? 'Won' : m.score[0] < m.score[1] ? 'Lost' : 'Tied'
@@ -13,7 +13,7 @@ const { shown, tools } = useShelfList('matches', () => matches.value, m => [matc
   { id: 'map', label: 'Map', all: 'All maps', of: m => mapName(m.map) },
   { id: 'mode', label: 'Mode', all: 'All modes', of: mode },
   { id: 'result', label: 'Result', all: 'All results', of: result },
-  { id: 'clips', label: 'Clips', all: 'With or without clips', of: m => m.left ? 'Clips left' : m.mine.length ? 'All clips used' : 'No clips' },
+  { id: 'clips', label: 'Clips', all: 'With or without clips', of: m => m.left ? 'Clips left' : m.mine.length ? 'No clips left' : 'No clips' },
 ], [
   { label: 'Newest first', by: newest }, { label: 'Oldest first', by: (a, b) => newest(b, a) },
   { label: 'Most clips first', by: (a, b) => b.mine.length - a.mine.length || newest(a, b) }, { label: 'Longest first', by: (a, b) => b.seconds - a.seconds },
@@ -29,7 +29,7 @@ const facts = computed<[string, string][]>(() => {
   ]
 })
 const remove = (m: any) => act(async () => {
-  if (!confirm(`Remove this ${mapName(m.map)} match and its ${plural(m.left, 'clip')}?`)) return
+  if (!confirm(`Remove this ${mapName(m.map)} match and its ${plural(m.mine.filter((c: any) => !c.used && !c.failed).length, 'clip')}?`)) return
   await api('/demos/' + m.id, { method: 'DELETE' }); await refresh()
 })
 const heading = 'mb-3 font-serif text-[22px] leading-tight text-highlighted'
@@ -37,7 +37,7 @@ const heading = 'mb-3 font-serif text-[22px] leading-tight text-highlighted'
 
 <template>
   <LibraryShelf label="Matches" :title="picked && matchName(picked)">
-    <p class="mb-4 max-w-[60ch] text-[13px] leading-relaxed text-muted">Only moments with 2 or more kills close together count, plus single wallbang and smoke kills. Once you tick a finished video as published, its clips are not used again.</p>
+    <p class="mb-4 max-w-[60ch] text-[13px] leading-relaxed text-muted">Only the kinds of clips you pick are captured: 2 or more kills close together, smoke kills and wallbangs. Change them on the Clips tab, under Clips to capture. Once you tick a finished video as published, its clips are not used again.</p>
     <div class="flex flex-wrap items-center gap-3">
       <UButton variant="outline" :disabled="busy" class="h-10 px-4 text-highlighted ring-(--color-outline)" @click="start(true, 'new')">Check for new matches</UButton>
       <FilePick label="Add demo files" accept=".dem" multiple @pick="take" />
@@ -65,7 +65,7 @@ const heading = 'mb-3 font-serif text-[22px] leading-tight text-highlighted'
           <li v-for="c in picked.mine" :key="c.id" class="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-3 text-[13px]">
             <LibraryThumb :src="c.recorded ? thumbUrl('clips', c.file) : undefined" none="None yet" />
             <span><LibraryLink @click="showIn('clips', c.id)">{{ kills(c) }}, {{ c.weapons.join(', ') }}</LibraryLink>
-              <span class="block text-muted">Round {{ c.round }}{{ c.used ? ', published' : '' }}</span></span>
+              <span class="block text-muted">Round {{ c.round }}{{ c.used ? ', published' : '' }}{{ leftOut(c) && `, ${leftOut(c).toLowerCase()}` }}</span></span>
           </li>
         </ul>
       </section>

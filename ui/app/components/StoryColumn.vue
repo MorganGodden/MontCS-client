@@ -4,7 +4,7 @@
 // in the timeline, and More settings.
 import type { Action, Choice } from '~/utils/choices'
 
-const { state, draft, choice, selected, openWord, openStep, showIn, copying, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, move, leaveOut, addSpare, start, lookId, setLook } = useMontage()
+const { state, draft, choice, selected, openWord, openStep, showIn, copying, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, move, leaveOut, setNever, addSpare, start, lookId, setLook } = useMontage()
 const looks = useLooks()
 const next = useNextStep()
 const shell = '__TAURI_INTERNALS__' in window
@@ -184,9 +184,13 @@ const word = 'cursor-pointer underline decoration-1 underline-offset-[.15em] tra
         <li v-for="a in aside" :key="a">{{ a }}</li>
       </ul>
       <div v-if="!shot.parent" class="mt-6.5 flex flex-wrap gap-2 border-t border-default pt-4">
-        <UButton :disabled="at === 0" @click="move(selected!, at - 1)">Move earlier</UButton>
-        <UButton :disabled="at === draft.shots.length - 1" @click="move(selected!, at + 1)">Move later</UButton>
-        <UButton class="ms-auto" @click="leaveOut(selected!)">Leave out</UButton>
+        <UButton icon="i-lucide-chevron-left" :disabled="at === 0" @click="move(selected!, at - 1)">Move earlier</UButton>
+        <UButton trailing-icon="i-lucide-chevron-right" :disabled="at === draft.shots.length - 1" @click="move(selected!, at + 1)">Move later</UButton>
+      </div>
+      <div v-if="!shot.parent" class="mt-2 flex flex-wrap gap-2">
+        <UButton @click="leaveOut(selected!)">Remove clip</UButton>
+        <UButton @click="setNever(selected!, true)">Never use clip</UButton>
+        <p class="w-full text-[13px] leading-snug text-muted">Remove clip: the next video can still use it. Never use clip: it stays out of every new video.</p>
       </div>
     </template>
 

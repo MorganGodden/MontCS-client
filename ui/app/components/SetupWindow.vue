@@ -2,7 +2,7 @@
 // The setup window (DESIGN.md, The setup window): the whole page of the medium window the shell opens once this PC is
 // signed in, until the person finishes or closes it, and again from Settings. One step after another, none skipped: the
 // look for every video (one of MontCS's, or their own), then the speed, the effects, the transitions made from clips and
-// the gun cam on the drop, on top of any look. Effects and transitions show all their examples at once. An example only
+// the gun cam on the drop, on top of any look, and last which clips are recorded at all. Effects and transitions show all their examples at once. An example only
 // changes when something is picked, never from pointing or scrolling. Nothing is kept until "Open MontCS".
 import { invoke } from '@tauri-apps/api/core'
 import type { Look } from '~/utils/looks'
@@ -11,8 +11,8 @@ const { state, api } = useMontage()
 const looks = useLooks()
 useHead({ title: 'Set up MontCS' })
 
-type Step = 'look' | 'speed' | 'effects' | 'transitions' | 'guncam' | 'done'
-const NAMES: Record<Step, string> = { look: 'Look', speed: 'Speed', effects: 'Effects', transitions: 'Transitions', guncam: 'Gun cam', done: 'Finish' }
+type Step = 'look' | 'speed' | 'effects' | 'transitions' | 'guncam' | 'clips' | 'done'
+const NAMES: Record<Step, string> = { look: 'Look', speed: 'Speed', effects: 'Effects', transitions: 'Transitions', guncam: 'Gun cam', clips: 'Clips', done: 'Finish' }
 const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
@@ -24,6 +24,7 @@ let ownId: string | null = null  // when it is one they made before
 const speed = ref('auto')  // auto (the look's own), a timing, or none
 const off = ref<string[]>([])  // effects and transitions switched off
 let formats = ['vertical']
+const capture = ref<Capture>({})  // by kind of clip; the engine keeps it
 const focus = ref<string | null>(null)  // the look editor's setting whose example plays
 const progress = ref<number | null>(null)
 const failed = ref('')
@@ -32,6 +33,7 @@ onMounted(async () => {
   try {
     setEngine(await invoke('engine'))
     state.value = await api('/state')
+    capture.value = { ...state.value.capture }
     await loadLooks()
   } catch (e: any) { failed.value = e.message ?? String(e) }
   // from the defaults as they are: a second time from Settings starts where the first left off
@@ -47,13 +49,13 @@ onMounted(async () => {
 const ready = computed(() => Boolean(state.value?.looks && state.value?.timings))
 const isOwn = computed(() => pick.value === 'own')
 const look = computed<Look | undefined>(() => isOwn.value ? own.value ?? undefined : looks.builtIn.value[pick.value])
-const steps: Step[] = ['look', 'speed', 'effects', 'transitions', 'guncam', 'done']
+const steps: Step[] = ['look', 'speed', 'effects', 'transitions', 'guncam', 'clips', 'done']
 const index = computed(() => steps.indexOf(at.value))
 const go = (step: Step) => { at.value = step; focus.value = null; progress.value = null; reached.value = Math.max(reached.value, index.value) }
 const next = computed(() => steps[index.value + 1])
 const back = computed(() => steps[index.value - 1])
 const still = ref(matchMedia('(prefers-reduced-motion: reduce)').matches)  // the examples of Effects and Transitions stopped, all together
-const wide = computed(() => at.value === 'effects' || at.value === 'transitions')  // no example on the right: each option has its own
+const wide = computed(() => ['effects', 'transitions', 'clips'].includes(at.value))  // no example on the right: each option has its own, or there is none
 
 // --- Look
 function pickLook(id: string) {
@@ -131,6 +133,14 @@ const CAM_SAYS: Record<string, string> = {
   whole: 'The clip on the song’s biggest moment is filmed from a camera behind your gun.',
 }
 
+// --- Clips: which kinds are recorded
+const captured = computed(() => kindsPicked(capture.value))
+const captures = computed(() => {  // the word on Finish, and what follows it
+  const n = captured.value.length, hs = captured.value.filter(id => capture.value[id] === 'headshots').length
+  const [word, of] = n === CLIP_KINDS.length ? ['every kind', ' of clip'] : [`${NUM[n]} of ${NUM[CLIP_KINDS.length]} kinds`, ' of clips']
+  return { word, rest: of + (!hs ? '' : hs === n ? ', headshots only' : `, ${NUM[hs]} of them headshots only`) }
+})
+
 // --- The example beside a step, and its one-line caption
 const figure = computed(() => {
   const l = look.value
@@ -143,7 +153,7 @@ const figure = computed(() => {
         : { name: 'effect-color-off', caption: `${cap(called)}, on the sample clip.`, look: l }
     }
     case 'speed': return { name: `speed-${timing.value}`, caption: `${speedLabel.value}, on three kills with the Dual Berettas.` }
-    case 'effects': case 'transitions': return null
+    case 'effects': case 'transitions': case 'clips': return null
     case 'guncam': return camOn.value ? { name: 'guncam-whole', caption: 'The gun cam, behind your gun.' } : { name: 'guncam-pov', caption: 'First person, your own view.' }
     default: return isOwn.value && l ? { name: 'effect-color-off', caption: 'The sample clip, cut your way.', look: l }
       : { name: `look-${pick.value}`, caption: 'The sample clip, cut your way.' }
@@ -162,13 +172,16 @@ const sentence = computed(() => {
     { text: timing.value === 'none' ? ', with ' : ' speed, with ' }, { word: count(kept.length, all.length, 'effects'), step: 'effects' as Step, what: 'the effects' }, { text: ', ' },
     { word: way, step: 'transitions' as Step, what: 'the transitions' }, ...transitionsOn.value ? [{ text: ' made from your clips' }] : [],
     { text: ', and the gun cam ' }, { word: camOn.value ? 'on the drop' : 'off', step: 'guncam' as Step, what: 'the gun cam' },
-    { text: '.' },
+    { text: '. MontCS records ' }, { word: captures.value.word, step: 'clips' as Step, what: 'the clips' }, { text: `${captures.value.rest}.` },
   ]
 })
 
 /** Keeps the choices as the defaults and hands over to the main window. */
 async function finish() {
   if (unnamed.value) return go('look')  // a name of its own first
+  if (!captured.value.length) return go('clips')
+  failed.value = ''
+  try { await api('/capture', { json: capture.value }) } catch (e: any) { failed.value = e.message; return }
   if (look.value) {
     let id = pick.value
     if (isOwn.value) {
@@ -185,6 +198,9 @@ async function finish() {
   }
   await invoke('setup_done').catch(() => {})
 }
+// why the step on the screen, or an earlier one, does not let the person go on
+const blocked = computed(() => (at.value === 'look' || !next.value) && unnamed.value ? 'Ready once your look has a name of its own'
+  : (at.value === 'clips' || !next.value) && !captured.value.length ? 'Ready once you pick at least one kind of clip' : undefined)
 // the example as large as the window allows, 16:9: the height left by the header, footer, padding, caption and lane
 const exampleWidth = computed(() => `min(100%, calc((100dvh - ${at.value === 'speed' ? 332 : 196}px) * 16 / 9))`)
 
@@ -335,6 +351,13 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
           </div>
         </template>
 
+        <template v-else-if="at === 'clips'">
+          <h2 id="step-clips" class="font-serif text-[30px] leading-[1.1] text-highlighted">Pick the clips to capture.</h2>
+          <p class="mt-1.5 mb-3.5 text-muted">A clip is recorded when it fits any of these. Headshots only: just when every kill in it is a headshot.</p>
+          <ClipKinds v-model="capture" />
+          <p class="mt-3 text-[13px] text-dimmed">New videos only use these. Other clips you have already recorded stay in your library.</p>
+        </template>
+
         <template v-else>
           <h2 id="step-done" class="font-serif text-[34px] leading-[1.1] text-highlighted">Your videos, from now on.</h2>
           <p class="mt-4 font-serif text-[25px] leading-[1.3]">
@@ -345,7 +368,7 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
               >{{ p.word }}</button><template v-else>{{ p.text }}</template>
             </template>
           </p>
-          <p class="mt-4.5 text-[15px] leading-relaxed text-muted">Click a word to change it. After this, they are under Looks and More settings in the editor.</p>
+          <p class="mt-4.5 text-[15px] leading-relaxed text-muted">Click a word to change it. After this, they are under Looks, More settings and Settings in the editor.</p>
           <p class="mt-3.5 text-[15px] leading-relaxed text-muted">Next, add a song, and MontCS does the rest.</p>
         </template>
       </section>
@@ -371,7 +394,7 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
     <footer class="flex h-15 shrink-0 items-center gap-3 border-t border-default ps-8 pe-7 max-[860px]:ps-6">
       <BackButton v-if="back" class="h-10 px-4" @click="go(back)">Back</BackButton>
       <GoldButton
-        class="ms-auto" :disabled="(at === 'look' || !next) && unnamed" :title="(at === 'look' || !next) && unnamed ? 'Ready once your look has a name of its own' : undefined"
+        class="ms-auto" :disabled="Boolean(blocked)" :title="blocked"
         @click="next ? go(next) : finish()"
       >{{ next ? `Next: ${NAMES[next]}` : 'Open MontCS' }}</GoldButton>
     </footer>

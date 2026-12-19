@@ -2,10 +2,16 @@ export const plural = (n: number, one: string, many = one + 's') => `${n} ${n ==
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 export const minutes = (s: number) => s < 90 ? 'about a minute' : `about ${Math.round(s / 60)} minutes`
 export const mapName = (map: string) => { const m = map.replace(/^[a-z]+_/, ''); return m[0]!.toUpperCase() + m.slice(1) }
-export const kills = (c: any) => c.kills === 1 ? (c.tags.includes('wallbang') ? 'Wallbang' : 'Smoke') : `${c.kills} kills`
+/** "kills", or "HS kills" when every one of them is a headshot. For clips with more than one kill. */
+const killWord = (c: any) => c.tags.includes(`${c.kills}x headshot`) ? 'HS kills' : 'kills'
+export const kills = (c: any) => c.kills === 1 ? (c.tags.includes('wallbang') ? 'Wallbang' : 'Smoke') : `${c.kills} ${killWord(c)}`
 const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
+/** A clip's kills with the number as a word: "Four kills". */
+export const killsInWords = (c: any) => c.kills === 1 ? kills(c) : `${NUM[c.kills] ?? c.kills} ${killWord(c)}`
 /** A clip as a headline: "Four kills with the M4A1-S, on Ancient, round 18." */
-export const headline = (c: any) => `${c.kills === 1 ? (c.tags.includes('wallbang') ? 'A wallbang' : 'A kill through smoke') : `${NUM[c.kills] ?? c.kills} kills`} with the ${c.weapons.join(' and the ')}, on ${mapName(c.map)}, round ${c.round}.`
+export const headline = (c: any) => `${c.kills === 1 ? (c.tags.includes('wallbang') ? 'A wallbang' : 'A kill through smoke') : killsInWords(c)} with the ${c.weapons.join(' and the ')}, on ${mapName(c.map)}, round ${c.round}.`
+/** Why new videos leave a clip out, for one that is not used up: the person said so, or its kind is not captured. */
+export const leftOut = (c: any) => c.never ? 'Excluded by you' : c.captured || c.used ? '' : 'Excluded by settings'
 export const fullDate = (d: string | number | Date) => new Date(d).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 /** A moment in a clip or video, to the tenth: 0:02.9 */
 export const moment = (s: number) => { const t = Math.round(s * 10); return `${Math.floor(t / 600)}:${String(Math.floor(t / 10) % 60).padStart(2, '0')}.${t % 10}` }

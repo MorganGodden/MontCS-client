@@ -39,7 +39,7 @@ To publish a release, put the AppImage and its `.sig` in the server's `releases/
 
 ## Run
 
-The first time, after signing in, a setup window goes through the defaults for your videos, with examples (below): the look, the speed, the effects, the transitions made from your clips and the gun cam on the drop, then Open MontCS. Closing it keeps the defaults as they were; Settings opens it again. It opens at 960×640, or smaller on a small screen, and can be resized down to 760×540.
+The first time, after signing in, a setup window goes through the defaults for your videos, with examples (below): the look, the speed, the effects, the transitions made from your clips, the gun cam on the drop and which clips to capture, then Open MontCS. Closing it keeps the defaults as they were; Settings opens it again. It opens at 960×640, or smaller on a small screen, and can be resized down to 760×540.
 
 1. Add a song, once. It is reused until you add others.
 2. Press Get my matches. It gets your latest matchmaking games from Steam, picks clips and records them in CS2.
@@ -65,6 +65,8 @@ Closing the window keeps MontCS running, with an icon in the tray (Open, Quit). 
 ## What gets used
 
 - Only moments with 2 or more kills within 6 seconds of each other, plus single wallbang and smoke kills (`find_clips` in `csdm.py`).
+- Of those, only the kinds picked in the setup window's Clips step, or in the library under Clips, Clips to capture: 2k, 3k, 4k, 5k (or more), smoke kill, wallbang, each with or without "Headshots only" (every kill in the clip is one). A clip needs to fit one of them, so a 2k with a wallbang in it counts as either (`captured` in `csdm.py`). Kept in `data/capture.json`; without it, all of them, 2k with headshots only. Videos only use these. Other clips that are already recorded or in a video stay in the library.
+- Click a clip in the timeline to take it out: Remove clip is for this video only, Never use clip keeps it out of every new one (`data/never.json`). Its page in the library has Use this clip again.
 - A video needs at least 61 seconds of these and stops at the first point past that, so spare clips are kept for the next one. Nothing is stretched or repeated to get there (`MIN_SECONDS` in `edit.py`).
 - Settings changes that default (30 seconds to 3 minutes, `LENGTHS` in `edit.py`; the page keeps your choice). To change it for one video, click its length in the sentence that describes it; the next video goes back to your default. The planner takes 15 seconds to 10 minutes (`seconds` in what it is sent).
 - Clips are used up once you tick their video as published, or free again when you untick or delete it. Clips in unpublished videos can be reused, but only when fresh ones are not enough for the length. Each video's clips are listed in the `.json` file next to it in `data/out`.
@@ -118,7 +120,7 @@ The drop clip gets one by default (Velocity: from the kill, Cinematic: a replay,
 
 - How it works: the camera's place for every tick comes from the demo (`guncam.py`). Just before CS2 starts, the script CS Demo Manager starts it through (`data/headless.sh`) adds one camera move per tick to the demo's `.dem.json`. CS2 moves the camera only on ticks, so these are recorded at 128 fps, two frames per tick, and rewritten once to keep the frame of each tick that matches the camera (`guncam.steady`).
 - The camera does not know the map, so it can go through walls. Pick another angle then. The demo does not say where the gun is, only where you are and look, so the gun camera follows your view: running and recoil move the gun in the picture, and for a moment while you crouch or stand up it dips and your head can show.
-- Needs Steam's Linux runtime (SteamLinuxRuntime_sniper). If filming fails, the clip says so and the video cannot be exported until you try again, film it another way or leave it out. MontCS never uses other footage or another clip in its place.
+- Needs Steam's Linux runtime (SteamLinuxRuntime_sniper). If filming fails, the clip says so and the video cannot be exported until you try again, film it another way or remove it. MontCS never uses other footage or another clip in its place.
 
 ## Good to know
 

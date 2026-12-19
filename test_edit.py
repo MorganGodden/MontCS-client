@@ -47,6 +47,19 @@ def test_clips():
     assert [len(b) for b in csdm.batches([{"start": i, "end": i + 640} for i in range(5)], 25)] == [2, 2, 1]
 
 
+def test_captured():
+    found = csdm.find_clips({"clutches": [], "kills": [
+        kill(1000, isHeadshot=1), kill(1050, isHeadshot=1), kill(2000, 2, isHeadshot=1), kill(2050, 2),
+        kill(3000, 3, isThroughSmoke=1), kill(4000, 4, isHeadshot=1, penetratedObjects=1), kill(5000, 5), kill(5050, 5, penetratedObjects=1),
+        *(kill(6000 + 50 * i, 6, isHeadshot=1) for i in range(6))]}, ME)
+    rounds = lambda **wanted: [c["round"] for c in found if csdm.captured(c, {k.strip("_"): how for k, how in wanted.items()})]
+    assert rounds(**dict.fromkeys(csdm.CAPTURE_KINDS, "all")) == [1, 2, 3, 4, 5, 6]
+    assert rounds(_2k="all") == [1, 2, 5] and rounds(_2k="headshots") == [1] and rounds(_2k="off") == []
+    assert rounds(smoke="all") == [3] and rounds(smoke="headshots") == []
+    assert rounds(wallbang="all") == [4, 5] and rounds(wallbang="headshots") == [4]  # also with more kills around it
+    assert rounds(_5k="headshots") == [6]  # six count as five
+
+
 def test_speeds():
     """Between kills: slow on both, real time around them, and the dead time skipped in one short burst."""
     for name in edit.TIMINGS:
@@ -621,10 +634,49 @@ def test_used_clips():
         found = {v["name"]: v for v in app.videos()}
         assert found["a b"]["clips"] == ["x"] and len(found["a b"]["files"]) == 2 and found["old"]["clips"] == []
         assert "y" not in [c for v in found.values() for c in v["clips"]]
-        app.matches = lambda: [{"clips": [{"id": i, "demo": "d", "start": 1, "end": 2} for i in "xz"]}]
+        app.CAPTURE = Path(tmp) / "capture.json"
+        app.matches = lambda: [{"clips": [{"id": i, "demo": "d", "start": 1, "end": 2, "kills": [1, 2], "tags": ["2x headshot"]} for i in "xz"]}]
+        assert app.capture() == dict.fromkeys(csdm.CAPTURE_KINDS, "all") | {"2k": "headshots"}  # until it is set
         assert [(c["used"], c["reused"]) for c in app.library()] == [(False, True), (False, False)]
         (app.OUT / "a b.json").write_text(json.dumps({"clips": ["x"], "published": True}))
         assert [(c["used"], c["reused"]) for c in app.library()] == [(True, False), (False, False)]
+        app.CAPTURE.write_text(json.dumps(dict.fromkeys(csdm.CAPTURE_KINDS, "all") | {"2k": "off"}))
+        assert [c["id"] for c in app.library()] == ["x"]  # not a kind to record any more, but a video has it
+
+        app.CAPTURE.unlink()
+        app.NEVER, port, app.PORT = Path(tmp) / "never.json", app.PORT, 5999
+        never = lambda i, on: app.app.test_client().post(f"/clips/{i}/never?t={app.TOKEN}", json={"never": on}, headers={"Host": "127.0.0.1:5999"}).status_code
+        says = lambda: [(c["id"], c["captured"], c["never"]) for c in app.library()]
+        try:
+            assert never("z", True) == 200 and says() == [("x", True, False), ("z", False, True)]  # it stays in the library, to take it back
+            assert never("z", False) == 200 and says()[1] == ("z", True, False) and never("gone", True) == 404
+        finally:
+            app.PORT = port
+
+
+def test_video_follows_capture():
+    """A video is only made of the kinds of clips the person picked, also where others are recorded."""
+    import app
+    names = ("library", "songs", "find_song", "read_beats")
+    keep, plan, sent = {n: getattr(app, n) for n in names}, app.remote.plan, []
+    clip = lambda i, captured: {**dict.fromkeys(app.PLAN_FIELDS, 0), "id": i, "used": False, "captured": captured}
+    there = [clip("picked", True), clip("other kind", False)]
+    app.library, app.songs = lambda: there, lambda: [{"id": "s", "name": "S", "uses": 0}]
+    app.find_song, app.read_beats = lambda s: s, lambda s: {"beats": [], "bars": [], "drop": 0}
+
+    def answer(question):
+        sent.append([c["id"] for c in question["clips"]])
+        return {"line": None, "seconds": 0, "song": "s", "style": "velocity"}
+    app.remote.plan = answer
+    try:
+        app.choose({"order": ["other kind", "picked"]})  # also when it was put in by hand before
+        there.pop(0)
+        assert "kinds you capture" in app.choose({})["problem"]
+        assert sent == [["picked"], []]
+    finally:
+        app.remote.plan = plan
+        for n, was in keep.items():
+            setattr(app, n, was)
 
 
 def test_library():
@@ -634,7 +686,7 @@ def test_library():
     keep, port = {n: getattr(app, n) for n in names}, app.PORT
     plan = PLANS["preview"][0]["shots"][:2]
     clip = {"id": "d_200_520", "demo": "d", "start": 200, "end": 520, "kills": [392, 400], "map": "de_nuke", "date": "2026-12-10", "round": 3,
-            "weapons": ["AK-47"], "tags": [], "score": 1, "used": False, "reused": True, "clip": Path("d.mp4")}
+            "weapons": ["AK-47"], "tags": [], "score": 1, "used": False, "reused": True, "captured": True, "never": False, "clip": Path("d.mp4")}
     with tempfile.TemporaryDirectory() as tmp:
         app.DATA = Path(tmp)
         app.OUT, app.THUMBS, app.MUSIC, app.DEMOS = (app.DATA / n for n in ("out", "thumbs", "music", "demos"))
@@ -731,8 +783,8 @@ def test_more_clips():
     names = ("library", "choose", "matches", "songs", "submit", "clip_file", "prepare_previews", "prepare_cameras", "fetch_matches")
     keep, recorder, running = {n: getattr(app, n) for n in names}, csdm.record, csdm.cs2_running
     with tempfile.TemporaryDirectory() as tmp:
-        clip = lambda i, demo, used=False: {"id": i, "demo": demo, "used": used, "clip": Path(tmp) / f"{i}.mp4"}
-        there = [clip("video", "old"), clip("spare", "old"), clip("gone", "old"), clip("published", "old", True)]
+        clip = lambda i, demo, used=False, captured=True: {"id": i, "demo": demo, "used": used, "captured": captured, "clip": Path(tmp) / f"{i}.mp4"}
+        there = [clip("video", "old"), clip("spare", "old"), clip("gone", "old"), clip("published", "old", True), clip("other kind", "old", captured=False)]
         asked, tasks = [], []
 
         def record(demo, _player, group, _progress):

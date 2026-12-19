@@ -29,11 +29,11 @@ for i, s in enumerate(PLANS["preview"][0]["shots"][:8]):
                   "emphasis": i == 3, "hold": 0, "unrecorded": False, "failed": ""})
 def clips(ready=True, used=()):
     out = [{"id": f"c{i}", "demo": "m1", "map": MAPS[i % 6], "date": "2026-12-10", "round": 3 + i * 2, "kills": 2 + i % 3,
-            "weapons": [WEAPONS[i % 6]], "tags": ["headshot"] if i % 2 else [], "score": 10 - i, "used": f"c{i}" in used, "file": f"c{i}.mp4",
-            "reused": False, "seconds": 8, "recorded": True, "ready": ready, "failed": False} for i in range(len(SHOTS))]
+            "weapons": [WEAPONS[i % 6]], "tags": ["2x headshot"] if i == 3 else ["headshot"] if i % 2 else [], "score": 10 - i, "used": f"c{i}" in used, "file": f"c{i}.mp4",
+            "reused": False, "seconds": 8, "captured": True, "never": False, "recorded": True, "ready": ready, "failed": False} for i in range(len(SHOTS))]
     out += [{"id": f"s{i}", "demo": "m1", "map": MAPS[(i + 2) % 6], "date": "2026-12-10", "round": 20 + i, "kills": 1 if i == 0 else 3,
              "weapons": ["AWP" if i == 0 else "AK-47"], "tags": ["wallbang"] if i == 0 else ["2x headshot"], "score": 4 - i,
-             "used": False, "file": f"s{i}.mp4", "reused": i == 1, "seconds": 6, "recorded": i != 1, "ready": False, "failed": False} for i in range(2)]
+             "used": i == 2, "file": f"s{i}.mp4", "reused": i == 1, "seconds": 6, "captured": False, "never": i == 1, "recorded": i != 1, "ready": False, "failed": False} for i in range(3)]
     return out
 BASE = {
     "matches": [{"id": "m1", "map": "de_dust2", "date": "2026-12-10", "mode": "premier", "score": [13, 9], "seconds": 1900, "code": "CSGO-aaaaa"}], "songs": [{"id": "s1", "name": "Night Drive", "file": "s1.wav", "uses": 2},
@@ -41,6 +41,7 @@ BASE = {
     "videos": [{"name": "2026-12-09 21.14.05 velocity", "song": "s1", "seconds": 64, "published": False, "clips": ["c0", "gone_1_2"],
                 "files": {"2026-12-09 21.14.05 velocity-vertical.mp4": 61_000_000}},
                {"name": "2026-12-08 20.00 cinematic", "published": False, "clips": [], "files": {"2026-12-08 20.00 cinematic-landscape.mp4": 90_000_000}}],
+    "capture": dict.fromkeys(("2k", "3k", "4k", "5k", "smoke", "wallbang"), "all") | {"2k": "headshots"},
     "jobs": [], "sizes": [10, 25, 50], "links": True, "licensed": True, "minimum": 61, "maximum": 90, "lengths": [30, 45, 61, 90, 120, 180],
     "effects": {"speed": "Speed changes", "shutter": "Motion blur", "zoom": "Zoom on kills", "shake": "Shake on kills", "flash": "White flashes",
                 "transitions": "Transitions", "color": "Colour grade", "vignette": "Dark corners", "shots": "Gunshot sounds", "guncam": "Gun cam on the drop"},
