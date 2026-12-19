@@ -4,7 +4,7 @@
 import { Preview } from '~/utils/preview'
 import { SAFE_ZONES } from '~/utils/zones'
 
-const { draft, choice, time, span, playState, clip, preview, volume, safeZones } = useMontage()
+const { draft, choice, time, span, playState, clip, preview, volume, safeZones, openStep } = useMontage()
 const next = useNextStep()
 const tall = useTemplateRef<any>('tall'), wide = useTemplateRef<any>('wide')
 const shows = (format: string) => choice.formats.includes(format)
@@ -56,9 +56,9 @@ const view = computed(() => [
       checked: safeZones.value === z.id, onUpdateChecked: () => { safeZones.value = z.id } }))],
   [{ label: 'Full screen', kbds: ['f'], onSelect: fullScreen }],
 ])
-/** F: full screen, unless typing */
+/** F: full screen, unless typing or in the library, which covers the pictures */
 function key(e: KeyboardEvent) {
-  if (e.key !== 'f' || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]')) return
+  if (e.key !== 'f' || openStep.value === 'library' || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]')) return
   if (draft.value?.shots.length) { e.preventDefault(); fullScreen() }
 }
 const firstRun = computed(() => !draft.value?.shots.length && ['song', 'matches'].includes(next.value.kind))
@@ -83,7 +83,7 @@ const firstRun = computed(() => !draft.value?.shots.length && ['song', 'matches'
         </p>
         <PlayControls class="ms-auto">
           <UDropdownMenu :items="view" :modal="false" :portal="false" :content="{ side: 'top', align: 'end' }" :ui="{ content: 'w-64' }">
-            <UButton trailing-icon="i-lucide-chevron-up" class="text-muted hover:text-highlighted">View</UButton>
+            <UButton trailing-icon="i-lucide-chevron-up">View</UButton>
           </UDropdownMenu>
         </PlayControls>
       </div>

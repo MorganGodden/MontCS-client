@@ -11,19 +11,18 @@ const label = (() => { try { return getCurrentWindow().label } catch { return 'm
 const shell = '__TAURI_INTERNALS__' in window  // not in a plain browser: there the key is entered in the column
 const over = ref(false)  // files are being dragged over the page
 
-// The slideovers the masthead opens, one at a time: for managing things, never for changing the video.
+// The slideovers the masthead opens, one at a time: for managing things, never for changing the video. The library is a page.
 const panels = computed(() => {
-  const s = state.value
-  if (!s) return {} as Record<string, { title: string, now: string }>
+  if (!state.value) return {} as Record<string, { title: string, now: string }>
   return {
-    library: { title: 'Library', now: `${plural(s.songs.length, 'song')}, ${plural(s.matches.length, 'match', 'matches')}` },
     looks: { title: 'Looks', now: 'A look sets the speed, the effects, the cuts, the gun cam, the colour and the sound.' },
-    finished: { title: 'Exports', now: plural(s.videos.length, 'video') },
     settings: { title: 'Settings', now: 'How long videos are, MontCS in the background, and your account' },
   } as Record<string, { title: string, now: string }>
 })
 const panel = computed(() => openStep.value ? panels.value[openStep.value] : undefined)
 const open = computed({ get: () => !!panel.value, set: (v: boolean) => { if (!v) openStep.value = undefined } })
+
+const library = computed(() => openStep.value === 'library' && Boolean(state.value))
 
 const hasFiles = (e: DragEvent) => e.dataTransfer!.types.includes('Files')
 function dragOver(e: DragEvent) { if (hasFiles(e)) { e.preventDefault(); over.value = true } }
@@ -61,19 +60,19 @@ onUnmounted(() => { clearInterval(timer); document.removeEventListener('visibili
     <!-- The editor (DESIGN.md, Layout): the masthead; the stage and the column; the timeline, docked. -->
     <div v-else class="flex h-dvh flex-col" :class="{ 'outline-2 -outline-offset-8 outline-dashed outline-primary': over }">
       <MastHead />
-      <div class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_440px] grid-rows-[minmax(0,1fr)] max-[1100px]:grid-cols-[minmax(0,1fr)_360px] max-[860px]:grid-cols-[minmax(0,1fr)_312px]">
+      <LibraryPage v-if="library" />
+      <!-- hidden, not gone: the preview draws on the stage's canvases -->
+      <div v-show="!library" class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_440px] grid-rows-[minmax(0,1fr)] max-[1100px]:grid-cols-[minmax(0,1fr)_360px] max-[860px]:grid-cols-[minmax(0,1fr)_312px]">
         <StagePreview />
         <StoryColumn />
       </div>
-      <TimelineStrip />
+      <TimelineStrip v-show="!library" />
       <USlideover
         v-model:open="open" :title="panel?.title" :description="panel?.now"
         :ui="{ content: 'sm:max-w-[560px] bg-elevated', title: 'font-serif text-[30px] font-normal text-highlighted', description: 'text-[13px] text-muted' }"
       >
         <template #body>
-          <LibraryPanel v-if="openStep === 'library'" />
-          <LooksPanel v-else-if="openStep === 'looks'" />
-          <FinishedVideos v-else-if="openStep === 'finished'" />
+          <LooksPanel v-if="openStep === 'looks'" />
           <StepSettings v-else-if="openStep === 'settings'" />
         </template>
       </USlideover>

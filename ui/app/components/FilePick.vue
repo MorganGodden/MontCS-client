@@ -9,6 +9,6 @@ function picked(e: Event) {
 </script>
 
 <template>
-  <UButton icon="i-lucide-upload" @click="input?.click()">{{ label }}</UButton>
+  <UButton icon="i-lucide-upload" class="h-10 px-4" @click="input?.click()">{{ label }}</UButton>
   <input ref="input" type="file" class="hidden" :accept="accept" :multiple="multiple" @change="picked">
 </template>

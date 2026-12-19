@@ -49,6 +49,7 @@ TOKEN = secrets.token_urlsafe(32)
 ORIGINS = {"tauri://localhost", "http://tauri.localhost", *([] if csdm.FROZEN else ["http://localhost:3000"])}
 DATA = csdm.DATA
 DEMOS, MUSIC, OUT, PREVIEW = DATA / "demos", DATA / "music", DATA / "out", DATA / "preview"
+THUMBS = DATA / "thumbs"  # the library's pictures of recordings and finished videos, made when first asked for
 EXAMPLES = DATA / "examples"  # the setup window's example loops (ui/app/utils/examples.ts names them)
 LOOKS = DATA / "looks.json"  # the person's own looks and the default look, with the rest of their library
 SIZES = (10, 25, 50, 100)  # MB
@@ -63,6 +64,7 @@ app = Flask(__name__)
 work = queue.Queue()
 jobs = []  # the last 50, newest last: {"id", "kind", "label", "state": waiting|running|done|failed, "text", "fraction"}
 job_ids = itertools.count()
+stopping = threading.Event()  # set when the app closes: preparing clips stops after the one it is at, and goes on next time
 # (clip id, camera angle or None for first person): why that footage cannot be shown. It keeps its place in the video and
 # says so: nothing else is ever played or exported for it. Forgotten when the next recording tries again.
 broken = {}
@@ -137,7 +139,10 @@ def match_clips(demo, _modified, me):
     m = json.loads((DATA / f"analysis/{demo}.json").read_text())
     clips = [{**c, "id": f"{demo}_{c['start']}_{c['end']}", "demo": demo, "map": m["mapName"], "date": m["date"],
               "order": (m["date"], c["start"])} for c in csdm.find_clips(m, me)]
-    return {"id": demo, "map": m["mapName"], "date": m["date"], "clips": clips}
+    mine = next((p["teamName"] for p in m["players"] if p["steamId"] == me), None)
+    teams = sorted((m["teamA"], m["teamB"]), key=lambda team: team["name"] != mine)  # the player's own first
+    return {"id": demo, "map": m["mapName"], "date": m["date"], "clips": clips, "mode": m["gameMode"], "seconds": m["duration"],
+            "score": [team["score"] for team in teams] if mine else None, "code": m["shareCode"]}
 
 
 def matches():
@@ -147,7 +152,7 @@ def matches():
 
 
 def videos():
-    """Finished videos, newest first. A video's json file lists its clips and whether it is published."""
+    """Finished videos, newest first. A video's json file lists its clips, whether it is published and how it was made."""
     found = {}
     for kind in edit.FORMATS:
         for f in OUT.glob(f"*-{kind}.mp4"):
@@ -279,6 +284,7 @@ def choose(body):
                      for s in best["line"]["shots"]] if best["line"] else []
     for shot, clip in zip(best["line"]["shots"] if best["line"] else [], best["clips"]):
         shot["emphasis"] = emphasised(clip, emphasis)
+        shot["feed"] = csdm.feed(clip) if shot["emphasis"] else []  # what the big kill messages replace
     best["problem"] = problem(body, best, usable, all_songs)
     return best
 
@@ -371,10 +377,10 @@ def bad_request(error):
 @app.get("/state")
 def state():
     clips = [{k: c[k] for k in ("id", "demo", "map", "date", "round", "kills", "weapons", "tags", "score", "used", "reused")}
-             | {"kills": len(c["kills"]), "seconds": (c["end"] - c["start"]) / csdm.TICK, "recorded": is_recorded(c),
+             | {"kills": len(c["kills"]), "seconds": (c["end"] - c["start"]) / csdm.TICK, "recorded": is_recorded(c), "file": c["clip"].name,
                 "ready": (PREVIEW / f"{c['id']}.mp4").exists(), "failed": (c["id"], None) in broken} for c in library()]
-    return jsonify(clips=clips, matches=[{k: m[k] for k in ("id", "map", "date")} for m in matches()], songs=songs(),
-                   videos=videos(), jobs=[job_view(j) for j in jobs[-12:]], sizes=SIZES, effects=edit.EFFECTS, moves=moves.MOVES, ordinary=ORDINARY_NAMES,
+    return jsonify(clips=clips, matches=[{k: m[k] for k in m if k != "clips"} for m in matches()], songs=songs(),
+                   videos=[{k: v[k] for k in v if k != "made"} for v in videos()], jobs=[job_view(j) for j in jobs[-12:]], sizes=SIZES, effects=edit.EFFECTS, moves=moves.MOVES, ordinary=ORDINARY_NAMES,
                    shapes=edit.SHAPES, angles=guncam.NAMES, links=LINKS, licensed=remote.licensed(),
                    minimum=edit.MIN_SECONDS, maximum=edit.MAX_SECONDS, lengths=edit.LENGTHS, looks=edit.LOOKS, timings=edit.TIMINGS,
                    styles={name: [e for e in edit.EFFECTS if edit.preset_without(name)[e]] for name in edit.PRESETS})
@@ -424,7 +430,7 @@ def song_info(song):
 
 @app.get("/files/<kind>/<name>")
 def files(kind, name):
-    folder = {"music": MUSIC, "out": OUT, "preview": PREVIEW, "radar": DATA / "radar", "examples": EXAMPLES}.get(kind) or abort(404)
+    folder = {"music": MUSIC, "out": OUT, "clips": DATA / "clips", "preview": PREVIEW, "radar": DATA / "radar", "examples": EXAMPLES}.get(kind) or abort(404)
     if kind == "preview" and name.endswith(".index.json"):  # how to decode a preview file frame by frame
         video = PREVIEW / f"{name.removesuffix('.index.json')}.mp4"
         if video.parent != PREVIEW or not video.is_file():
@@ -433,6 +439,61 @@ def files(kind, name):
     if kind == "radar" and Path(name).stem in flight.RADARS:
         flight.relief(Path(name).stem)  # made the first time it is needed
     return send_from_directory(folder, name, as_attachment="download" in request.args)
+
+
+@lru_cache(maxsize=1024)
+def read_media(path, _modified):
+    return edit.media(path)
+
+
+def file_facts(path):
+    """What the library says about a recording or a finished video's file."""
+    found = path.stat()
+    facts = {"file": path.name, "size": found.st_size, "made": found.st_mtime}
+    try:
+        return facts | read_media(path, found.st_mtime)
+    except (subprocess.CalledProcessError, KeyError, ValueError, ZeroDivisionError):
+        return facts | {"failed": "The file is there, but MontCS could not read it."}
+
+
+@app.get("/clips/<clip_id>")
+def clip_details(clip_id):
+    """How a clip was recorded: where in the demo it is, and every recording of it."""
+    clip = next((c for c in library() if c["id"] == clip_id), None) or abort(404)
+    recordings = []
+    for angle in (None, *guncam.ANGLES):
+        filmed = clip_file({**clip, "cam": angle})
+        for shape, path in (("whole" if angle else "pov", filmed), ("switch", filmed.with_name(f"{filmed.stem}_switch.mp4"))):
+            if path.exists():
+                recordings.append({"shape": shape, "angle": angle, **file_facts(path)})
+    name = DEMOS / f"{clip['demo']}.name"
+    return jsonify(demo=name.read_text() if name.exists() else None, start=clip["start"], end=clip["end"], tick=csdm.TICK,
+                   kills=[csdm.seconds(clip, t) for t in clip["kills"]], recordings=recordings,
+                   failed=[{"angle": angle, "why": why} for (i, angle), why in broken.items() if i == clip_id])
+
+
+@app.get("/videos/<name>")
+def video_details(name):
+    """How a finished video was made. made: None for one from before MontCS kept that."""
+    video = find_video(name)
+    return jsonify(files=[file_facts(OUT / f) for f in sorted(video["files"])], made=video.get("made"))
+
+
+thumbs = threading.Lock()  # one at a time: a page of them at once would take the whole machine
+
+
+@app.get("/thumb/<kind>/<name>")
+def thumb(kind, name):
+    folder = {"clips": DATA / "clips", "out": OUT}.get(kind) or abort(404)
+    video = folder / name
+    if video.parent != folder or video.suffix != ".mp4" or not video.is_file():
+        abort(404)
+    picture = THUMBS / f"{video.stem}.jpg"
+    with thumbs:
+        if not picture.exists() or picture.stat().st_mtime < video.stat().st_mtime:
+            # a clip at its first kill; a finished video half way
+            edit.thumbnail(video, csdm.LEAD / csdm.TICK if kind == "clips" else read_media(video, video.stat().st_mtime)["seconds"] / 2, picture)
+    return send_from_directory(THUMBS, picture.name)
 
 
 @app.post("/draft")
@@ -447,7 +508,7 @@ def show_draft():
     # video: the small copies to play, none until they are made. failed: why they never will be
     shots = [{k: s[k] for k in ("id", "times", "source", "length", "drop", "transition", "camera", "parent")}
              | {"curve": edit.curve(s, best["preset"]), "steps": s.get("steps"), "radar": s.get("radar"), "hold": s.get("hold", 0),
-                "emphasis": s["emphasis"], "unrecorded": bool(to_record([c])), "failed": why_broken(c),
+                "emphasis": s["emphasis"], "feed": s["feed"], "unrecorded": bool(to_record([c])), "failed": why_broken(c),
                 "video": stem if not why_broken(c) and (PREVIEW / f"{(stem := footage(c)[1])}.mp4").exists() else None}
              for s, c in zip(best["line"]["shots"], best["clips"])] if best["line"] else []
     for i, shot in enumerate(shots[1:], 1):
@@ -627,6 +688,8 @@ def find_offers(demo, clips, progress):
     progress("Looking for transitions", expect=20 + 3 * len(clips))
     try:
         for c, states in zip(clips, csdm.positions(demo, clips)):
+            if stopping.is_set():
+                return
             moves.study(c, states, csdm.steam_id(), PREVIEW / c["id"])
     except Exception:  # no internet for the outline model, a demo that is too old: ordinary transitions still work
         traceback.print_exc()
@@ -637,16 +700,23 @@ def find_offers(demo, clips, progress):
 
 def prepare_previews(clips, progress):
     todo = list({c["id"]: c for c in clips if needs_preview(c)}.values())
-    for demo in {c["demo"] for c in todo if not offers(c["id"])}:
-        find_offers(demo, [c for c in todo if c["demo"] == demo and not offers(c["id"])], progress)
-    todo = [c for c in todo if not (PREVIEW / f"{c['id']}.mp4").exists()]
+    # The copies first, also of clips that only have to be looked at again: what they show is from the same version.
+    # If this is interrupted, the clips still need looking at, so it starts over.
     for n, c in enumerate(todo):
+        if stopping.is_set():
+            return
         progress("Making small copies of your clips", fraction=n / len(todo))
         try:
             edit.make_preview(c["clip"], PREVIEW / c["id"])
+            for old in PREVIEW.glob(f"{c['id']}-*.mp4"):  # of its gun cam: prepare_cameras() makes them when they are needed
+                old.unlink()
         except (RuntimeError, OSError, subprocess.CalledProcessError):
             traceback.print_exc()
             broken[c["id"], None] = "Its recording is there, but MontCS could not read it."
+    for demo in {c["demo"] for c in todo if not offers(c["id"])}:
+        if stopping.is_set():
+            return
+        find_offers(demo, [c for c in todo if c["demo"] == demo and not offers(c["id"])], progress)
 
 
 def unprepared(clips):
@@ -671,17 +741,26 @@ def prepare_cameras(clips, progress):
             broken[c["id"], c["camera"]["angle"]] = "Its gun cam recording is there, but MontCS could not read it."
 
 
+def more_clips(more, known):
+    """Clips to record that the video may not need: "all" there are, or the "new" ones, of matches not in known."""
+    return [c for c in library() if not c["used"] and (more == "all" or more == "new" and c["demo"] not in known)]
+
+
 @app.post("/start")
 def start():
-    """Everything up to the preview: get new matches, choose clips, record what is missing."""
+    """Everything up to the preview: get new matches, choose clips, record what is missing. With "more" also clips the
+    video does not need (more_clips), so a full video does not stop new ones from being recorded."""
     body = request.get_json()
+    more = body.get("more")
+    if more not in (None, "new", "all"):
+        raise ValueError("Unknown clips to record")
     if csdm.cs2_running():
         raise ValueError("CS2 is running. Close it first, this would force-close your game.")
     if not songs():
         raise ValueError("Add a song first")
 
     def task(progress):
-        notes = []
+        notes, known = [], {m["id"] for m in matches()}
         if body.get("fetch"):
             try:
                 notes.append(fetch_matches(progress))
@@ -692,10 +771,11 @@ def start():
         broken.clear()  # try those again
         while True:
             best = choose(body)
-            prepare_previews(best["clips"], progress)
+            clips = best["clips"] + more_clips(more, known)  # the video's own first
+            prepare_previews(clips, progress)
             prepare_cameras(best["clips"], progress)
-            missing = to_record(best["clips"])
-            if best["problem"] or not missing:
+            missing = to_record(clips)
+            if not missing or best["problem"] and not more:
                 break
             # One match at a time. A clip that fails stays in the video, which then says so.
             group = [c for c in missing if c["demo"] == missing[0]["demo"]]
@@ -745,11 +825,26 @@ def export():
         with tempfile.TemporaryDirectory(dir=DATA) as tmp:
             made = edit.render(line, find_song(best["song"]), best["preset"], formats, Path(tmp), Path(tmp) / name, progress)
             note = {"clips": [c["id"] for c in best["clips"]], "song": best["song"], "style": best["style"],
-                    "seconds": line["seconds"], **({} if best["style"] else {"look": look_name(body)})}
+                    "seconds": line["seconds"], **({} if best["style"] else {"look": look_name(body)}), "made": recipe(best, body)}
             (OUT / f"{name}.json").write_text(json.dumps(note))
             for video in made:
                 video.replace(OUT / video.name)
     return submit("export", "Making your video", task)
+
+
+def recipe(best, body):
+    """How a video is made, for the library. With facts of its own about the song and clips: those can be removed later."""
+    line, song = best["line"], find_song(best["song"])
+    start = line["start"]
+    return {
+        "look": edit.LOOKS[best["style"]] if best["style"] else edit.check_look(body["look"]),
+        "timing": best["preset"]["timing"], "off": body.get("off") or [], "minimum": best["minimum"],
+        "song": {"name": (MUSIC / f"{song.stem}.name").read_text(), "start": start, "end": line["end"], "bpm": read_beats(song)["bpm"],
+                 "drop": next((s["times"][1] for s in line["shots"] if s["drop"]), None)},  # its clip's first kill is on it
+        "shots": [{"id": c["id"], "replay": bool(s["parent"]), "at": max(s["times"][0] - start, 0), "seconds": s["times"][-1] - s["times"][0],
+                   "source": [s["source"][0], s["source"][-1]], "transition": edit.kind_of(s["transition"]) if s["transition"] else None,
+                   "camera": s["camera"], "drop": s["drop"], "emphasis": s["emphasis"], "kills": len(c["kills"]),
+                   **{k: c[k] for k in ("demo", "map", "date", "round", "weapons", "tags")}} for s, c in zip(line["shots"], best["clips"])]}
 
 
 def look_name(body):
@@ -780,6 +875,7 @@ def delete_video(name):
     """Deletes the files and puts the clips back in store."""
     for f in find_video(name)["files"]:
         (OUT / f).unlink()
+        (THUMBS / f"{Path(f).stem}.jpg").unlink(missing_ok=True)
     (OUT / f"{name}.json").unlink(missing_ok=True)
     return jsonify(ok=True)
 
@@ -802,7 +898,7 @@ def shrink():
 
 
 if __name__ == "__main__":
-    for folder in ("demos", "analysis", "music", "clips", "out", "preview"):
+    for folder in ("demos", "analysis", "music", "clips", "out", "preview", "thumbs"):
         (DATA / folder).mkdir(parents=True, exist_ok=True)
     lock = csdm.lock_data()
     for leftover in [*DATA.glob("tmp*"), *DEMOS.glob("*.part"), *MUSIC.glob("*.part"), *(DATA / "models").glob("*.part"), *DATA.glob("*/*.copy")]:
@@ -829,6 +925,7 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     finally:
+        stopping.set()
         if any(j["state"] == "running" for j in jobs):
             print("Finishing the current job so your CS2 settings are restored...")
         while not work.empty():

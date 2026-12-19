@@ -29,17 +29,18 @@ for i, s in enumerate(PLANS["preview"][0]["shots"][:8]):
                   "emphasis": i == 3, "hold": 0, "unrecorded": False, "failed": ""})
 def clips(ready=True, used=()):
     out = [{"id": f"c{i}", "demo": "m1", "map": MAPS[i % 6], "date": "2026-12-10", "round": 3 + i * 2, "kills": 2 + i % 3,
-            "weapons": [WEAPONS[i % 6]], "tags": ["headshot"] if i % 2 else [], "score": 10 - i, "used": f"c{i}" in used,
+            "weapons": [WEAPONS[i % 6]], "tags": ["headshot"] if i % 2 else [], "score": 10 - i, "used": f"c{i}" in used, "file": f"c{i}.mp4",
             "reused": False, "seconds": 8, "recorded": True, "ready": ready, "failed": False} for i in range(len(SHOTS))]
     out += [{"id": f"s{i}", "demo": "m1", "map": MAPS[(i + 2) % 6], "date": "2026-12-10", "round": 20 + i, "kills": 1 if i == 0 else 3,
              "weapons": ["AWP" if i == 0 else "AK-47"], "tags": ["wallbang"] if i == 0 else ["2x headshot"], "score": 4 - i,
-             "used": False, "reused": i == 1, "seconds": 6, "recorded": i != 1, "ready": False, "failed": False} for i in range(2)]
+             "used": False, "file": f"s{i}.mp4", "reused": i == 1, "seconds": 6, "recorded": i != 1, "ready": False, "failed": False} for i in range(2)]
     return out
 BASE = {
-    "matches": [{"id": "m1", "map": "de_dust2", "date": "2026-12-10"}], "songs": [{"id": "s1", "name": "Night Drive", "file": "s1.wav", "uses": 2},
+    "matches": [{"id": "m1", "map": "de_dust2", "date": "2026-12-10", "mode": "premier", "score": [13, 9], "seconds": 1900, "code": "CSGO-aaaaa"}], "songs": [{"id": "s1", "name": "Night Drive", "file": "s1.wav", "uses": 2},
                                                                              {"id": "s2", "name": "Low Light (Official Video)", "file": "s2.wav", "uses": 0}],
-    "videos": [{"name": "2026-12-09 21.14.05 velocity", "song": "s1", "seconds": 64, "published": False, "clips": ["c0"],
-                "files": {"2026-12-09 21.14.05 velocity-vertical.mp4": 61_000_000}}],
+    "videos": [{"name": "2026-12-09 21.14.05 velocity", "song": "s1", "seconds": 64, "published": False, "clips": ["c0", "gone_1_2"],
+                "files": {"2026-12-09 21.14.05 velocity-vertical.mp4": 61_000_000}},
+               {"name": "2026-12-08 20.00 cinematic", "published": False, "clips": [], "files": {"2026-12-08 20.00 cinematic-landscape.mp4": 90_000_000}}],
     "jobs": [], "sizes": [10, 25, 50], "links": True, "licensed": True, "minimum": 61, "maximum": 90, "lengths": [30, 45, 61, 90, 120, 180],
     "effects": {"speed": "Speed changes", "shutter": "Motion blur", "zoom": "Zoom on kills", "shake": "Shake on kills", "flash": "White flashes",
                 "transitions": "Transitions", "color": "Colour grade", "vignette": "Dark corners", "shots": "Gunshot sounds", "guncam": "Gun cam on the drop"},
@@ -59,6 +60,23 @@ BASE = {
                 "impact": {"speed": 0.9, "min": 0.5, "max": 1.6, "kill": 0.5, "hold": 0.22, "ease": 0.09, "cruise": 1.0, "burst": 3.0, "at": 0.5, "lead": 3, "lead_speed": 1.0},
                 "rush": {"speed": 1.6, "min": 0.5, "max": 3.0, "kill": 0.5, "hold": 0.04, "ease": 0.12, "cruise": 1.15, "burst": 6.0, "at": 0.35, "lead": 2, "lead_speed": 1.7}},
 }
+FACTS = {"file": "a-recording.mp4", "size": 61_000_000, "made": 1797000000, "width": 1920, "height": 1080, "fps": 120, "video": "h264", "audio": "aac",
+         "seconds": 8, "rate": 61_000_000}
+def clip_details(i):
+    """What the library says about a clip: s1 is not recorded, c0 has a gun cam, c1 a recording that cannot be read."""
+    gun = [{"shape": s, "angle": "rifle", **FACTS, "file": f"{i}_{s}.mp4"} for s in ("whole", "switch")] if i == "c0" else []
+    first = {"shape": "pov", "angle": None, **(FACTS if i != "c1" else {"file": "c1.mp4", "size": 9, "made": 1797000000, "failed": "The file is there, but MontCS could not read it."})}
+    return {"demo": "match730_1.dem", "start": 6400, "end": 6912, "tick": 64, "kills": [2.9, 4.2], "recordings": [] if i == "s1" else [first, *gun],
+            "failed": [{"angle": None, "why": "CS2 could not play it back."}] if i == "s1" else []}
+def video_details(name):
+    """How a finished video was made; the cinematic one is from before MontCS kept that."""
+    made = {"look": BASE["looks"]["velocity"], "timing": "snap", "off": ["shake"], "minimum": 61, "song": {"name": "Night Drive", "start": 40, "end": 104, "bpm": 124, "drop": 60},
+            "shots": [{"id": i, "replay": False, "at": n * 8, "seconds": 8, "source": [0.5, 7], "transition": "white" if n else None, "camera": {"shape": "whole", "angle": "rifle"} if n else None,
+                       "drop": n == 1, "emphasis": n == 1, "kills": 2, "demo": d, "map": "de_nuke", "date": "2026-12-10", "round": 3, "weapons": ["AK-47"], "tags": []}
+                      for n, (i, d) in enumerate((("c0", "m1"), ("gone_1_2", "gone")))]}
+    return {"files": [FACTS], "made": made if "velocity" in name else None}
+PICTURE = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="#4a3b2c"/></svg>'
+
 start, end = SHOTS[0]["times"][0], SHOTS[-1]["times"][-1]
 DRAFT = {"song": "s1", "style": "velocity", "seconds": round(end - start, 2), "minimum": 61, "maximum": 90, "problem": "", "shots": SHOTS,
          "spare": ["s0", "s1"], "missing": 0, "record_seconds": 0, "hold": ["gun", "portal", "scope"],
@@ -114,6 +132,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.answer(LOOKS)
         if path.startswith("/song/"):
             return self.answer(SONG)
+        if path.startswith("/clips/"):
+            return self.answer(clip_details(path.rsplit("/", 1)[-1]))
+        if path.startswith("/videos/"):
+            return self.answer(video_details(path))
+        if path.startswith("/thumb/"):
+            return self.answer(PICTURE, "image/svg+xml") if "c2" not in path else self.answer({"error": "not here"}, status=404)
         if path.startswith("/files/music/"):
             return self.answer(WAV, "audio/wav")
         if path.startswith("/files/"):

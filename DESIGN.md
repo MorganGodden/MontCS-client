@@ -10,7 +10,7 @@ earlier, denser "editor" pass is kept on the canvas for comparison. [What the mo
 at the end, lists what changed from the page before.
 
 Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-sentence) · [Looks](#looks) ·
-[The setup window](#the-setup-window) · [Tokens](#tokens) · [The signature](#the-signature) · [Parts](#parts) ·
+[The setup window](#the-setup-window) · [The library](#the-library) · [Tokens](#tokens) · [The signature](#the-signature) · [Parts](#parts) ·
 [States](#states) · [Words](#words) ·
 [Accessibility](#accessibility) · [The axe check](#the-axe-check) · [Making a change](#making-a-change) ·
 [What the move changed](#what-the-move-changed)
@@ -25,7 +25,8 @@ Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-
    is always one step further in, never all at once ([The sentence](#the-sentence)).
 4. **One next step.** Every state says in plain words what is happening and what to do next. It has at most one
    gold button: Export video in the masthead, or, before there is a video, the step's own button in the column.
-   Everything else is a word: text buttons, underlined words, links.
+   Every other action is an outline button, and the way back is a gold-tinted one. Only the masthead's places and the
+   words of a sentence are bare words.
 5. **Every state is designed.** Each screen is drawn and built for each state in [States](#states), not only for
    the ready one.
 6. **No platform by default.** MontCS makes videos for TikTok, YouTube Shorts and others. Anything that belongs to
@@ -39,7 +40,7 @@ Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-
 
 | Region | Size | Element | Holds |
 |---|---|---|---|
-| Masthead | 72px high | `<header>`, the signature as the `<h1>` | the signature, "Video No. 4" in gold, Undo my changes · Library, Looks, Exports, Settings as text buttons · **Export video** |
+| Masthead | 72px high | `<header>`, the signature as the `<h1>` | the signature, "Video No. 4" in gold, Undo my changes · Library, Looks, Settings as text buttons · **Export video** |
 | Stage | the rest of the width | `<main>` | the picture(s), then one row: the figure caption, and play, time, volume, View |
 | Column | 440px wide | `<aside aria-label="Your video">`, scrolls on its own | the kicker with More settings beside it, the sentence, its choices, the standfirst |
 | Timeline | 192px high, full width | `<section aria-labelledby>` | a 42px bar (count, Add a spare clip, Reset transitions, Key), the ruler, the Clips lane, the Song lane |
@@ -61,7 +62,7 @@ Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-
   1360×900, 1920×1080 and 720×560.
 - The setup window opens at 960×640, or smaller to fit the screen's work area, and is never smaller than 760×540
   (`open_setup` in `src-tauri/src/main.rs`). Check it at both. Under 900px wide it leaves out the "Your defaults"
-  kicker while the steps show, and under 860px the columns pad 24.
+  kicker, and under 860px the columns pad 24.
 - Under 1100px wide, the column narrows to 360px and pads 32; the sentence drops to 40px and a clip's headline to 32.
 - Under 860px, the column narrows to 312px and pads 24; the sentence is 34px, a clip's headline 28 and its sentence
   22. The masthead leaves out "Video No.". The stage and the column stay side by side, so the sentence is always in
@@ -72,11 +73,12 @@ Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-
 | Surface | For | Never for |
 |---|---|---|
 | A page of the column (More settings) | everything else about this video | app-wide options |
-| Slideover (`USlideover`, 560px, serif title) | managing things: Library (matches and clips), Looks, Exports, Settings | changing the video being edited |
+| A page in the editor's place, under the masthead ([The library](#the-library)) | looking through what MontCS keeps: exports, clips, songs, matches | changing the video being edited |
+| Slideover (`USlideover`, 560px, serif title) | managing things: Looks, Settings | changing the video being edited |
 | Menu (`UDropdownMenu`) | options set rarely: View › Safe zones, Full screen | anything needed to finish a video |
 | Toast (`UToast`) | results: an export is done, an update is ready | errors that need an action (they go in the column) |
 | Small window (prompt, sign-in) | one question or one form: the signature, one sentence, one gold button | more than one task |
-| Medium window (setup, 960×640 down to 760×540) | setting the defaults for every video: the look, then, if wanted, the rest a step at a time, each option beside its example ([The setup window](#the-setup-window)) | anything about one video |
+| Medium window (setup, 960×640 down to 760×540) | setting the defaults for every video: the look, then the rest a step at a time, with examples ([The setup window](#the-setup-window)) | anything about one video |
 
 ## The sentence
 
@@ -88,7 +90,7 @@ Settings come in three layers, each one step further in, in the same column. Nob
      ops…").
    - A clip, once clicked in the timeline, gets its own headline and sentence: "Four kills with the M4A1-S, on
      Ancient, round 18." "It comes in with **a dissolve**, filmed **in first person**, with big kill messages
-     **off**." Transition in, camera, big kill messages. "← The whole video" goes back.
+     **off**." Transition in, camera, big kill messages. "Back to the whole video" goes back.
 2. **The choices.** A word opens its choices right under the sentence, below an accent rule. They push the rest down
    and never float over it. The open word turns italic, and its underline turns to the accent.
    - One word is open at a time. Picking a choice applies it and closes the choices; Escape closes them too.
@@ -134,7 +136,7 @@ two, **Velocity** and **Cinematic**, and as many of the person's own as they mak
   as with length.
 - **The Looks slideover** (masthead, "Looks") lists every look with a 16:9 swatch, its summary, and tags: IN THIS VIDEO
   (accent) and DEFAULT (Outline edge). Each has Use in this video, Make default and Duplicate; the person's own also
-  Edit, Copy to share and Delete (in Error). "New look" (the outline button) copies the look this video uses. Deleting
+  Edit, Copy to share and Delete (in Error), all small outline buttons. "New look" (the outline button) copies the look this video uses. Deleting
   asks first and says what stays ("Videos you made with it stay as they are"); what used the look gets Velocity.
 - **Names are their own:** no two looks share a name, in any case or spacing. The name field says why one cannot be
   kept as it is typed, in Error under it with `aria-invalid`: "You have a look called Night ops already. Give this one
@@ -163,27 +165,38 @@ two, **Velocity** and **Cinematic**, and as many of the person's own as they mak
 ## The setup window
 
 The medium window the shell opens once this PC is signed in, in place of the main window, until the person finishes or
-skips it; Settings › "Set them up again" opens it again. It sets the defaults for every video, and it asks one thing
-first: the look. People who have not made a video yet should not have to decide more than that.
+closes it; Settings › "Set them up again" opens it again. It sets the defaults for every video, one step after another:
+Look, Speed, Effects, Transitions, Gun cam, Finish. There is no short way through and nothing to skip.
 
 - **Layout** (960×640 down to 760×540, see [Window sizes](#window-sizes)): a 56px header (the signature at 120 as the
-  `<h1>`, the kicker "Your defaults", and, while fine-tuning, the steps as text buttons on the right, the current one in
-  gold with a 2px accent rule); the step's column on the left, 300 to 392px, padded 32, with a serif headline (30px), a
+  `<h1>`, the kicker "Your defaults", and the steps as text buttons on the right, the current one in gold with a 2px accent
+  rule, the ones not reached yet turned off); the step's column on the left, 300 to 392px, padded 32, with a serif headline (30px), a
   standfirst and the choices, scrolling by itself where it does not fit; the example on the right, 16:9, as large as
-  the space allows, with one line under it: "FIG. 3" in mono and a serif italic caption. Nothing else on the right. A
-  60px footer: text buttons, the gold button last.
-- **The look, first:** "Pick a look for your videos." Velocity, Cinematic and Your own. The footer has "Skip, and
-  change nothing", "Fine-tune speed, effects and more" ("Fine-tune its transitions" for a look of one's own) and
-  **Open MontCS**, which is done.
-- **Fine-tuning:** Speed, Effects, Transitions, Gun cam and Finish follow, with ← Back, "Skip to the end" and "Next:
-  Speed". A look of one's own sets the speed, the effects and the gun cam itself, so it gets only Transitions. Finish
-  says the choices as one sentence ("They use Velocity at Snap speed, with all nine effects, all seven transitions made
-  from your clips, and the gun cam on the drop."), each word a way back to its step.
-- **Examples:** every option plays an example beside it: pointing at an option or focusing it plays its own, and a
-  checkbox flips it between with and without. Examples are short 16:9 loops of a sample match, rendered by MontCS
-  itself (`utils/examples.ts` names them; they are files in `data/examples`). One that is missing shows a card that says
-  "Not on this PC yet", never other footage. They play muted and by themselves, with a pause button (Lucide, with a
-  tooltip); with reduced motion they wait to be played. Gunshot sounds has "Sound on".
+  the space allows, with one line under it: "FIG. 3" in mono and a serif italic caption. Nothing else on the right.
+  Effects and Transitions take the whole width instead, with an example over each option (transitions four in a row, three under
+  860px). A 60px footer: the back button, the gold button last.
+- **The steps:** "Pick a look for your videos." (Velocity, Cinematic and Your own), then Speed, Effects, Transitions and
+  Gun cam, for a look of one's own too: they apply on top of it, as More settings do. "Next: Speed" goes on, Back goes
+  back, and the header goes to any step reached before. Finish says the choices as one sentence ("They use Velocity at
+  Snap speed, with all nine effects, all seven transitions made from your clips, and the gun cam on the drop."), each
+  word a way back to its step, and has **Open MontCS**.
+- **Effects** shows every effect at once, each as a before and an after in one loop, on cards at least 280px wide, so that
+  both fit on the screen at once, with a line under the name saying what to look for. At full speed and under the others most effects cannot be seen, so each is
+  shown by itself and in the way that brings it out, never stronger than in Velocity: zoom, shake and flash on a still, 5
+  to 8 times slower, with fixed lines to see the movement against; motion blur frame by frame; gunshots drawn as their
+  sound. Before is above after, but for colour and sharpening, where a line sweeps over one picture.
+  **Transitions** shows every transition at once. One that is unticked dims its example. **Gun cam** shows only gun cam
+  footage, and only first person once "First person only" is picked.
+- **Examples change only when something is picked.** Pointing at an option or scrolling never
+  changes or restarts one, here or in the look editor. Examples are short 16:9 loops of one sample clip (a
+  transition it does not offer uses another that does), rendered by MontCS
+  itself (`utils/examples.ts` names them, `scripts/examples.py` makes them; they are files in `data/examples`). One that is missing shows a card that says
+  "Not on this PC yet", never other footage. They play silently and by themselves, with a pause button (Lucide, with a
+  tooltip); with reduced motion they wait to be played. Where a page shows many at once (Effects, Transitions) they are
+  drawn from one still image each with all its pictures (`ExampleLoop`), never a video each: WebKitGTK takes seconds and
+  200 MB for every player, and plays animated images at the wrong speed. One "Pause
+  examples" beside the headline stops them all, and Gunshot sounds has "Play with sound", which plays a video once. A
+  video shows its first picture until it plays and frees its player when it goes (`release` in `utils/examples.ts`).
 - **The speed curve** (`SpeedChart`, Speed only): a 136px lane under the step, like the timeline's, as wide as the
   window (its strokes do not stretch with it). The sample clip's speed from its cut in to its cut out across the whole
   width, whatever its length, on a log scale from 0.42× to 7×
@@ -194,9 +207,34 @@ first: the look. People who have not made a video yet should not have to decide 
   reads it ("0:02.8 · 1.1×"). The `<svg>` is named with a summary of the curve. The curve is edit.py's `speeds()`
   (`utils/speed.ts`), from the timings the engine reports.
 - **Saving:** nothing is kept until "Open MontCS": then the look becomes the default (a look of one's own is kept
-  first; if it cannot be, a toast says why and the window stays), and, when fine-tuned, the speed, effects and
-  transitions go where More settings keeps them. "Skip, and change nothing" changes nothing; closing the window counts
-  as skipping. Either way the shell shows the main window, and its page takes the defaults.
+  first; if it cannot be, a toast says why and the window stays), and the speed, effects and
+  transitions go where More settings keeps them. Closing the window changes nothing. Either way the shell shows the main window, and its page takes the defaults.
+
+## The library
+
+Everything MontCS keeps, on one page: too much, with its pictures and details, for a slideover. It takes the place of
+the stage, the column and the timeline, under the masthead, and "Back to your video" leaves it. The editor stays in
+the page, hidden, because the preview draws on its canvases; the preview pauses, and F does nothing.
+
+- **Four shelves,** as tabs (`UTabs`, `variant="link"`) with their counts: Exports, Clips, Songs, Matches. It opens
+  at Exports, and again there when a video has just been made.
+- **A shelf** (`LibraryShelf`) is a list, and the column beside it, as wide as the editor's, about the one picked. One is
+  always picked, with an accent ring (or an accent edge in the matches' list) and `aria-current`. Songs have no column.
+- **Sorting and filtering** (`LibraryTools`, `useShelfList`) are over every list: a box to type in, a menu for each thing
+  to filter by (one with a single choice is left out), and the order. A filter that is on has an accent edge, and how many
+  fit is said, with Clear filters. They stay while the app is open. A link clears those of the shelf it goes to, so what it
+  opens always shows.
+- **Watching** (`LibraryPlayer`): the picture in the column, with a play mark, is the button, and the video takes its
+  place. A clip's is at the very top, over its headline, with a menu when there are more recordings of it. It starts as loud
+  as the preview, and they share their volume.
+- **Pictures** (`LibraryThumb`) are 16:9, with a vertical video whole between black sides. A clip that is not recorded is
+  striped and says so. No other picture ever takes its place.
+- **Details** are facts a line each (`LibraryFacts`), under serif headings with a rule above. What a recording or an
+  export is (size, pictures a second, format) is read from the file itself. What was not kept is said, never guessed.
+  Here, where every detail is asked for, formats have their names (H.264).
+- **Links** (`LibraryLink`, underlined as a word is) go from a clip to its match and exports, from an export to its
+  matches and clips, and from a match to its clips and exports. The focus goes to the heading of what opens.
+- A running job shows in the page's kicker, as the column that says it is hidden.
 
 ## Tokens
 
@@ -221,7 +259,7 @@ Contrast ratios are against Ink. Text needs 4.5:1. An outline that is the only s
 | Outline | `--color-outline` (in `@theme`: `border-outline`, `decoration-outline`) | #78746b | underlines under words, radios, the outline button | 4.18 |
 | Paper | `--ui-text-highlighted` | #f2eee6 | titles, the sentence, the play button | 16.80 |
 | Text | `--ui-text` | #dcd8cf | body, the clip sentence | 13.67 |
-| Muted | `--ui-text-muted` | #a8a399 | kickers, standfirsts, labels, text buttons | 7.74 |
+| Muted | `--ui-text-muted` | #a8a399 | kickers, standfirsts, labels, the masthead's places | 7.74 |
 | Dimmed | `--ui-text-dimmed` | #8c887f | asides only | 5.50 (4.72 on Hover) |
 | Error | `--ui-error` | #f0968c | failures | 8.75 |
 | Warning | `--ui-warning` | #e6c36a | not enough clips, a choice that was overruled | 11.46 |
@@ -230,6 +268,7 @@ Contrast ratios are against Ink. Text needs 4.5:1. An outline that is the only s
 on it at 10.27) by default. It is used only for:
 
 - the gold button's edge and text;
+- the back button's text, arrow and tint;
 - the selection ring;
 - the rule over open choices;
 - the drop;
@@ -286,8 +325,8 @@ your clips are accent bars; ordinary cuts are Outline bars, so the two differ in
     below.
 - Sizes:
   - the gold button is 40 high in the masthead and 44 in the column;
-  - the outline button is 44;
-  - text buttons are 28 to 32;
+  - the outline button is 40, 44 for More settings' Done, and 28 to 32 in rows, lists and toolbars;
+  - the back button is 32, 40 in a footer;
   - the play button is 36 round.
 - Every click target is at least 24×24 (WCAG 2.5.8). A thin visual, such as a transition seam, gets an invisible
   24px-wide hit area.
@@ -371,13 +410,14 @@ Use Nuxt UI components in these variants. Shared `ui` presets go in `ui/app/app.
 | Part | Component | Looks | When |
 |---|---|---|---|
 | Gold button | `GoldButton` (a native `<button>` with `.gold-edge`); `large` in the column | the gold edge, gold text, 40 high in the masthead, 44 in the column | the one next step. A verb and its object: "Export video", "Find song" |
-| Outline button | `UButton variant="outline"` | Outline edge, paper text, 44 | Done, and the rare second action on a page |
-| Text button | `UButton variant="link" color="neutral"` | muted; paper and underlined on hover | everything else: Library, Undo my changes, Leave out |
+| Outline button | `UButton variant="outline"` | Outline edge, 40; small (28 to 32) in rows and toolbars; Error text to delete | every action but the one next step: Done, Use in this video, More settings, Leave out. It is the default `UButton` (`app.config.ts`) |
+| Back button | `BackButton` (`UButton color="primary" variant="soft"`, Lucide arrow-left) | gold text on a gold tint | the one way back, at the top of what it leaves or first in a footer. It says where to: "Back to all looks" |
+| Text button | `UButton variant="link"` | muted; paper on hover | only the masthead's places: Library, Looks, Settings |
 | Word | a `<button>` in the sentence | underlined in dark gold; italic, with the accent underline, while open | a setting ([The sentence](#the-sentence)) |
 | Choices | `WordChoices`: native radios (or action buttons) in a `fieldset` with a kicker `legend` | a gold rule above, gold radios, rows that light on hover | under the sentence |
 | Kicker | `<p>` | mono caps, muted | above a headline; the state |
 | Rule | a 1px `border` in Rule | | between regions and groups |
-| Link further in | text button, 13 | muted and underlined | under choices: Speed, effects and transitions; Open the library |
+| Link further in | small outline button, 13 | Outline edge | under choices: Speed, effects and transitions; Open the library |
 | Menu | `UDropdownMenu` with `:modal="false" :portal="false"` | Raised, Strong rule edge | View: Safe zones, Full screen; Add a spare clip |
 | Progress | a `role="progressbar"` with `aria-label`, 2px | a rule that fills | a running job |
 
@@ -417,7 +457,7 @@ Every screen handles each of these.
 | No matches | Before your first video | Get your matches. | what happens, and to close CS2 first | Start |
 | Working (fetching, recording, preparing) | Recording · 42% | Recording seven clips. | what CS2 is doing, then a 2px progress rule with "3 of 7" and the time left | none |
 | Not enough clips | Not enough clips yet | the sentence, with the length word in Warning | how many seconds are missing, and what to do | Check for new matches |
-| Ready | Ready to export · 1:04 | the sentence | Play it through, then export it at the top… | Export video, in the masthead |
+| Ready | Ready to export · 1:04 | the sentence | Play it through, then export it at the top… and how many more clips are not recorded yet, and how long that takes | Export video, in the masthead. In the column, an outline button: "Record 5 more clips", or "Check for new matches" when all are recorded |
 | Exporting | Exporting · 60% | the sentence | progress | none |
 | A job failed | Did not work | what did not work | what to do, in Error | the retry, if there is one |
 | Engine stopped | Stopped | MontCS stopped working. | | Restart |
@@ -479,19 +519,21 @@ engine's tests.
     `testdata/plans.json`, and its songs are generated tones.
   - A stub of the Tauri bridge answers `engine`, `settings` and the window label, so the prompt and sign-in windows
     are checked too. Motion is reduced, so nothing is caught mid-animation, except in the one state that checks the WebGL signature.
-- **States checked (53):**
+- **States checked (66):**
   - first run; no matches yet; recording; not enough clips; ready;
   - each word of the video's sentence with its choices open;
   - a clip's sentence, and each of its words open; a transition seam;
   - clips that are not recorded yet, and the sentence of one whose gun cam is not;
   - a clip that cannot be shown, and its sentence;
   - More settings; the View menu with safe zones on; the key;
-  - each slideover (Library, Looks, Exports, Settings); editing a look of one's own, a setting of it picked, a name
+  - the library: exports, one from before its details were kept, clips, filtered, filtered to none, a recording that cannot be
+    played, one that cannot be read, a clip that is not recorded, a match opened by its link, songs; empty; and in the smallest window;
+  - each slideover (Looks, Settings); editing a look of one's own, a setting of it picked, a name
     MontCS keeps, the look word's choices with one, adding a shared look, and one that cannot be read;
   - ready, a seam and first run in the smallest window (720×560);
   - the sign-in window, alone and with an error; the prompt window;
-  - the setup window: the look, a look of one's own (with a setting picked, a name MontCS keeps, and fine-tuning its
-    transitions), each fine-tuning step, another speed; the look and Speed in its smallest size (760×540);
+  - the setup window: the look, a look of one's own (with a setting picked, a name MontCS keeps, and its Speed step),
+    each step, another speed; the look, Speed and Effects in its smallest size (760×540);
   - ready with motion, where the signature is the WebGL sticker.
 - **Rules:** tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` and `best-practice`. A violation fails the
   job. "Needs review" results are listed at the end of the log for a person to check; they do not fail it. Most are
@@ -540,7 +582,7 @@ engine's tests.
 | Geist only; "CS2 montage" in mono caps | Instrument Serif for the story, Geist for controls, Geist Mono for counts; the gold signature sticker as the `<h1>` |
 | The summary sentence of buttons, each opening a slideover | the sentence, each word opening its choices under it; a clip gets its own sentence |
 | The next-step heading at 40px, and its button | the kicker, the sentence or headline and the standfirst in the column; Export video and Undo my changes in the masthead |
-| The clip popover | the clip's sentence in the column ("← The whole video"); a seam opens its "Comes in" word |
+| The clip popover | the clip's sentence in the column ("Back to the whole video"); a seam opens its "Comes in" word |
 | Look's slideover (style, speed, effects, transitions, formats) | the look word (style); everything else on the More settings page, linked beside the kicker |
 | The timeline in a bordered, padded card, inside a bordered, padded footer | a docked region, edge to edge, split by one rule |
 | The waveform of the whole song over the clips | the Song lane in video time; dragging it moves the drop |
@@ -548,5 +590,5 @@ engine's tests.
 | Header buttons with icons; Sign out in the header | text buttons: Library, Exports, Settings; Sign out in Settings › Account |
 | Seams 12px wide; progress bars and the popover without names | 24px seams; every progress bar, menu and set of choices has a name |
 
-Library, Exports and Settings stay as slideovers, restyled with these tokens. The small prompt and sign-in windows
+Looks and Settings are slideovers, restyled with these tokens. The small prompt and sign-in windows
 take the signature, one serif sentence and one gold button; they grew to 460×264 and 480×470 to fit them.

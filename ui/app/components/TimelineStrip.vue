@@ -2,7 +2,7 @@
 // The timeline (DESIGN.md, Layout): docked under the stage, edge to edge. Every lane is in the video's time: the
 // ruler (drag to scrub), the clips (click one for its sentence in the column, drag to reorder, a seam for its way in)
 // and the song (drag it, or use the arrow keys, to move the drop a bar at a time).
-const { state, draft, choice, selected, openWord, songInfo, preview, time, span, clip, cut, act, move, addSpare, moveDrop, plan } = useMontage()
+const { state, draft, choice, selected, openWord, songInfo, preview, time, span, clip, cut, act, move, addSpare, moveDrop, plan, openStep } = useMontage()
 const has = computed(() => Boolean(draft.value?.shots.length && songInfo.value))
 const total = computed(() => span.value[1] - span.value[0])
 /** A label that fits a thin box: 2×, WB (wallbang), SM (smoke). */
@@ -122,6 +122,7 @@ function drawWave() {
   g.fillStyle = '#dcb866'; g.fillRect(x - 1, 0, 2, h)
 }
 watch([songInfo, span, dropBeat], drawWave, { flush: 'post' })
+watch(openStep, () => nextTick(drawWave))  // back from the library, which hides it: nothing is drawn meanwhile
 onMounted(() => { drawWave(); addEventListener('resize', drawWave) })
 onUnmounted(() => removeEventListener('resize', drawWave))
 let slideFrom: number | null = null
@@ -150,13 +151,13 @@ const lane = 'self-center font-serif text-[17px] text-muted italic'
     <div class="flex h-10.5 shrink-0 items-center gap-3.5">
       <h2 id="tl-h" class="font-mono text-[11px] font-medium tracking-[.14em] text-highlighted uppercase">Timeline</h2>
       <span class="text-[13px] text-muted">{{ has ? `${plural(draft.shots.length, 'clip')}, ${clock(total)}` : 'No clips yet' }}</span>
-      <div v-if="has" class="ms-auto flex items-center gap-6">
+      <div v-if="has" class="ms-auto flex items-center gap-2">
         <UDropdownMenu v-if="spares.length" :items="spares" :modal="false" :portal="false" :content="{ align: 'end' }">
-          <UButton class="text-[13px] text-muted hover:text-highlighted">Add a spare clip</UButton>
+          <UButton class="h-7 text-[13px]">Add a spare clip</UButton>
         </UDropdownMenu>
-        <UButton v-if="Object.keys(choice.cuts).length" class="text-[13px] text-muted hover:text-highlighted" @click="choice.cuts = {}; plan()">Reset transitions</UButton>
+        <UButton v-if="Object.keys(choice.cuts).length" class="h-7 text-[13px]" @click="choice.cuts = {}; plan()">Reset transitions</UButton>
         <UPopover :content="{ align: 'end' }">
-          <UButton class="text-[13px] text-muted hover:text-highlighted">Key</UButton>
+          <UButton class="h-7 text-[13px]">Key</UButton>
           <template #content>
             <ul aria-label="Key" class="grid gap-2 p-3.5 text-[13px] text-muted">
               <li class="flex items-center gap-2.5"><i class="h-3 w-[3px] rounded-full bg-primary" />Made from your clips</li>

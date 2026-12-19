@@ -11,6 +11,7 @@ export type Next = {
   busy: boolean       // progress with no end in sight
   warn: boolean
   go: { label: string, run: () => void } | null  // the column's gold button
+  more: { label: string, run: () => void } | null  // a second button: record more, once the video has all it needs
   job: any
   ready: boolean      // Export can run
   sentence: boolean   // the video's sentence shows
@@ -22,7 +23,7 @@ export function useNextStep() {
   next ??= computed<Next>(() => {
     const s = state.value, d = draft.value, shots = Boolean(d?.shots.length)
     const job = s?.jobs.find((j: any) => j.state === 'running'), waiting = s?.jobs.filter((j: any) => j.state === 'waiting').length
-    const n: Next = { kind: 'starting', kicker: '', title: '', detail: '', part: null, busy: false, warn: false, go: null, job, ready: false, sentence: false }
+    const n: Next = { kind: 'starting', kicker: '', title: '', detail: '', part: null, busy: false, warn: false, go: null, more: null, job, ready: false, sentence: false }
     if (stopped.value) return { ...n, kind: 'stopped', kicker: 'Stopped', title: 'MontCS stopped working.', detail: stopped.value, go: { label: 'Restart', run: () => relaunch() } }
     if (!s) return { ...n, kicker: 'Starting', title: 'MontCS is starting.', busy: true }
     if (!s.licensed) {
@@ -48,7 +49,7 @@ export function useNextStep() {
       const short = Boolean(d && d.seconds < d.minimum)
       return { ...n, kind: 'short', kicker: short ? 'Not enough clips yet' : 'This video needs a change', title: short ? 'Not enough clips for a video yet.' : 'This video needs a change.',
         detail: problem.value + (short ? ' Play some more matches, then check again. New clips are recorded in CS2 by themselves.' : ''),
-        part: Math.min((d?.seconds ?? 0) / (d?.minimum ?? s.minimum), 1), warn: true, sentence: shots, go: { label: 'Check for new matches', run: () => start(true) } }
+        part: Math.min((d?.seconds ?? 0) / (d?.minimum ?? s.minimum), 1), warn: true, sentence: shots, go: { label: 'Check for new matches', run: () => start(true, 'new') } }
     }
     if (d.missing) {
       return { ...n, kind: 'record', kicker: `Needs ${plural(d.missing, 'recording')}`, sentence: true,
@@ -62,10 +63,13 @@ export function useNextStep() {
     }
     if (!d.shots.every((x: any) => x.video && clip(x.id)?.ready)) return { ...n, kind: 'preparing', kicker: 'Preparing the preview', busy: true, sentence: true, detail: 'It plays here in a moment.' }
     const again = d.shots.filter((x: any) => clip(x.id).reused).length, all = again === d.shots.length
+    const spare = s.clips.filter((c: any) => !c.recorded && !c.used && !c.failed), took = 30 * new Set(spare.map((c: any) => c.demo)).size + 6 * spare.reduce((t: number, c: any) => t + c.seconds, 0)
     return { ...n, kind: 'ready', kicker: `Ready to export · ${clock(d.seconds)}`, ready: true, sentence: true,
+      more: spare.length ? { label: `Record ${plural(spare.length, 'more clip')}`, run: () => start(false, 'all') } : { label: 'Check for new matches', run: () => start(true, 'new') },
       detail: all ? 'All of these clips are already in finished videos, but none of those are published. Try another song or look, or get new matches from the library.'
         : 'It is ready. Play it through, then export it at the top. Change any underlined word, or click a clip below to change just that clip.'
-          + (again ? ` ${again} of the ${d.shots.length} clips are also in finished videos you haven't published.` : '') }
+          + (again ? ` ${again} of the ${d.shots.length} clips are also in finished videos you haven't published.` : '')
+          + (spare.length ? ` ${spare.length === 1 ? 'One more clip is' : `${spare.length} more clips are`} not recorded yet: ${minutes(took)} in CS2, for this video or the next.` : '') }
   })
   return next
 }

@@ -29,8 +29,8 @@ const wheel = (e: WheelEvent) => { percent.value = Math.min(Math.max(percent.val
         variant="ghost" color="neutral" size="xs" :aria-label="volume ? 'Mute' : 'Unmute'" @click="mute"
         :icon="!volume ? 'i-lucide-volume-x' : volume < 0.5 ? 'i-lucide-volume-1' : 'i-lucide-volume-2'"
       />
-      <USlider v-model="percent" :min="0" :max="100" :step="1" size="xs" color="neutral" class="w-20" aria-label="Volume" />
-      <span class="w-9 text-right font-mono text-xs tabular-nums" aria-hidden="true">{{ percent }}%</span>
+      <USlider v-model="percent" :min="0" :max="100" :step="1" size="xs" color="neutral" class="w-20 max-[860px]:w-14" aria-label="Volume" />
+      <span class="w-9 text-right font-mono text-xs tabular-nums max-[860px]:hidden" aria-hidden="true">{{ percent }}%</span>
     </div>
     <slot />
   </div>

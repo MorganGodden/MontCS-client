@@ -39,13 +39,17 @@ To publish a release, put the AppImage and its `.sig` in the server's `releases/
 
 ## Run
 
-The first time, after signing in, a setup window asks for the look of your videos, with an example beside each (below), and Open MontCS is done. "Fine-tune speed, effects and more" goes on to the speed, the effects, the transitions made from your clips and the gun cam on the drop. Skip it to keep MontCS's own; Settings opens it again. It opens at 960×640, or smaller on a small screen, and can be resized down to 760×540.
+The first time, after signing in, a setup window goes through the defaults for your videos, with examples (below): the look, the speed, the effects, the transitions made from your clips and the gun cam on the drop, then Open MontCS. Closing it keeps the defaults as they were; Settings opens it again. It opens at 960×640, or smaller on a small screen, and can be resized down to 760×540.
 
 1. Add a song, once. It is reused until you add others.
 2. Press Get my matches. It gets your latest matchmaking games from Steam, picks clips and records them in CS2.
 3. Play the preview, change what you like, then Export video, at the top.
 
-The column on the right describes the video in one sentence ("A 1:04 cut of 12 clips in Velocity, set to Night Drive."). Click an underlined word to change it: its choices open under the sentence. Click a clip in the timeline for that clip's own sentence: how it comes in, how it is filmed, and its big kill messages. Speed, effects, transitions and formats are under More settings, beside the state at the top of the column. Songs and matches are in the Library, looks in Looks, finished videos in Exports.
+The first time, only the clips a video needs are recorded. Once it has them all, "Record 5 more clips" in the column records the rest, for later videos; with nothing left to record it is "Check for new matches", which also records every clip of the matches it finds.
+
+The column on the right describes the video in one sentence ("A 1:04 cut of 12 clips in Velocity, set to Night Drive."). Click an underlined word to change it: its choices open under the sentence. Click a clip in the timeline for that clip's own sentence: how it comes in, how it is filmed, and its big kill messages. Speed, effects, transitions and formats are under More settings, beside the state at the top of the column. Looks are in Looks, everything else MontCS keeps is in the Library.
+
+The Library, at the top, has your exports, clips, songs and matches, with pictures. Each can be sorted and filtered. Pick a clip to watch it and see how it was recorded: its match, where in the demo it is, and every recording of it (first person, gun cam) with its size, length and format. Pick an export to watch, download or delete it, tick it as published, and see how it was made: its song and which part of it, every setting of its look, and each clip with when it plays, how it comes in and how it is filmed. Exports, clips and matches link to each other. How an export was made is kept in its `.json` in `data/out` (`made`, by `recipe` in `app.py`); exports from before that only know their clips, song, look and length. The pictures are made the first time they are shown and kept in `data/thumbs`, which can be deleted.
 
 The preview shows every format you export, side by side when that is both, fitted to the space and never wider. Each has a full screen button in its corner (or View › Full screen, F, or double-click it; Space plays, Escape leaves). View › Safe zones shows what TikTok covers. The volume goes in 1% steps, starts at 10% and stays where you leave it.
 
@@ -75,18 +79,19 @@ To share a look, click Copy to share beside it in Looks: it goes on the clipboar
 
 ### Examples
 
-The setup window and the look editor play a short 16:9 loop beside each option: a few seconds of one sample match, rendered by MontCS with that one thing changed, so it shows what an export does (the live preview leaves out motion blur and sharpening). They are `data/examples/<name>.mp4`, named in `ui/app/utils/examples.ts`; one that is missing shows a card that says so. They are not made yet, and not shipped:
+The setup window and the look editor play a short 16:9 loop beside each option: a few seconds of one sample clip, rendered by MontCS with that one thing changed, so it shows what an export does (the live preview leaves out motion blur and sharpening). They are `data/examples/<name>.mp4`, each with its first picture as `.jpg`, or one image with all its pictures, `<name>.webp`, for `pair-` and `move-` (many show at once, and a video player each is far slower); `pair-shots` is a video too, for its sound. All are named in `ui/app/utils/examples.ts`; one that is missing shows a card that says so. `.venv/bin/python scripts/examples.py` makes them from the best recorded clip in your library (it needs the server's repo beside this one). A transition that clip does not offer is made with the next best clip that does, and the script says which; today that is Through the scope, Map flight and Gun stays. If it picks a new clip, put the `KILLS` and `END` it prints in `ui/app/utils/speed.ts`. They are not shipped:
 
 - `look-velocity`, `look-cinematic`
 - `speed-snap`, `speed-glide`, `speed-impact`, `speed-rush`, `speed-none`: the same three kills (the speed curve beside it is drawn for that clip, `ui/app/utils/speed.ts`)
-- `effect-<name>-on` and `effect-<name>-off` for `shutter`, `zoom`, `shake`, `flash`, `color`, `sharpen`, `vignette`, `shots` and `killfeed` (the killfeed one is a vertical video; `effect-color-off` and `effect-vignette-off` are what the look editor draws colour and corners over)
-- `transitions-on`, `transitions-off`, and `move-<name>` for each transition made from clips: `scope`, `portal`, `dive`, `radar`, `flick`, `gun`, `burn`
+- `effect-<name>-on` for `shutter`, `zoom`, `shake`, `flash`, `sharpen` and `shots`, and `effect-color-off` and `effect-vignette-off`, which the look editor draws colour and corners over
+- `pair-<name>` for those, `color`, `vignette` and `killfeed`: before and after for the setup window, the effect by itself and as strong as in Velocity, each in the way that brings it out (a still, slowed down, close up, frame by frame, or the sound drawn; `pairs()` in the script)
+- `transitions-on`, and `move-<name>` for each transition made from clips: `scope`, `portal`, `dive`, `radar`, `flick`, `gun`, `burn`
 - `guncam-switch`, `guncam-replay`, `guncam-whole`, `guncam-pov`
 - `cut-<name>` for each ordinary transition: `cut`, `dissolve`, `white`, `slide`, `rise`, `zoom`, `blur`
 
 ## Transitions made from your clips
 
-After recording, the app looks for what each clip offers: the victim's outline, your own flicks, the scope, the muzzle flash, the gun in your hands and where on the map you are. For Map flight it builds a 3D model of the map from its radar picture; the camera leaves from your eyes at one kill and lands in them at the next. Where two clips allow it, the cut uses that. Five of them start from the kill: they hold it still for a beat (half a beat in slow songs) so it can be seen, then move on. Every other cut waits at least half a second after a clip's last kill. Switch any of them off under More settings. To change one transition, click its marker between two clips in the timeline, or the clip after it, and change how it comes in. "Reset transitions" or "Undo my changes" go back to the automatic choice.
+After recording, the app looks for what each clip offers: the victim's outline, your own flicks, the scope, the muzzle flash, the gun in your hands and where on the map you are. For Map flight it builds a 3D model of the map from its radar picture; the camera leaves from your eyes at one kill and lands in them at the next. Where two clips allow it, the cut uses that. Five of them start from the kill: they stay on it for a beat (half a beat in slow songs), standing still once its kill message is in the picture, then move on. Every other cut waits at least half a second after a clip's last kill. Switch any of them off under More settings. To change one transition, click its marker between two clips in the timeline, or the clip after it, and change how it comes in. "Reset transitions" or "Undo my changes" go back to the automatic choice.
 
 - A video uses each one at most twice (once in Cinematic; a look of your own says which), with ordinary transitions in between. Cutting on the kill makes clips shorter, so there are fewer of these when your clips only just fill a minute.
 - Looking takes about 15 seconds per clip, once. The first time, it downloads two models (560 MB) to `data/models`. If it fails, ordinary transitions are used; delete the clip's `.json` in `data/preview` to try again.
@@ -94,10 +99,12 @@ After recording, the app looks for what each clip offers: the victim's outline, 
 
 ## Big kill messages
 
-A kill through smoke or a wall is hard to see. For those clips, the killfeed shows large below the crosshair after each
-kill, pops in and fades out after 1.5 seconds. It is on by itself for smoke kills and wallbangs; click any clip in the
+A kill through smoke or a wall is hard to see. For those clips, the killfeed shows large: on vertical below the crosshair,
+where it pops in after each kill and fades out after 1.5 seconds, in 16:9 at the top right, over the place of CS2's own
+killfeed and for as long as that would show it. It is on by itself for smoke kills and wallbangs; click any clip in the
 timeline and change "with big kill messages on" in its sentence. It is the player's own killfeed rows, found in the picture the same way
-as for the killfeed on vertical (`with_callout` in `edit.py`), and replaces that one for the whole clip.
+as for the killfeed on vertical (`with_callout` in `edit.py`), and replaces that one for the whole clip. CS2's own killfeed at the top right is hidden in those clips too,
+yours and everyone else's rows, in both formats: the picture around it is mirrored into its place (`hide_feed`).
 
 ## Gun cam
 
@@ -117,8 +124,8 @@ The drop clip gets one by default (Velocity: from the kill, Cinematic: a replay,
 
 - Close CS2 before you start. Steam has to be running. With `gamescope` installed, CS2 records without a window, so you can keep using the PC; without it, leave CS2's window alone while it records. If you are Online in Steam, you appear offline while it records, so friends do not see you playing. Steam still counts it as CS2 playtime: CS2 cannot play demos without signing in to Steam.
 - Recording takes about 5 seconds per second of footage plus 25 seconds per match, and about 1 GB of temporary space per second on the drive CS2 is on. Recordings are kept in `data/clips`.
-- The preview plays small copies with the same timing as the final video. It leaves out motion blur and sharpening, is slightly brighter, and in landscape it hides part of long kill notices. The exported video has none of these differences.
-- The killfeed on vertical videos shows your own kills. It is found by the red outline CS2 draws around them, at the place your HUD settings put it (`FEED_RIGHT` and the lines around it in `edit.py`).
+- The preview plays small copies with the same timing as the final video. It leaves out motion blur and sharpening, and is slightly brighter. The exported video has none of these differences.
+- The killfeed on vertical videos shows your own kills. It is found by the red outline CS2 draws around them (a row shows once both its sides can be seen, so never only a part of it), at the place your HUD settings put it (`FEED_RIGHT` and the lines around it in `edit.py`).
 - CS Demo Manager 3.21.1 overwrites your CS2 video and audio settings. This app backs them up to `data/cfg-backup` and puts them back afterwards. If it was killed while recording, start it again before you play.
 - CS2 updates can break old demos, or CS Demo Manager itself. For the latter, put a newer release in `vendor/csdm`.
 - Matches you removed are not downloaded again. To bring one back, add its demo file. For FACEIT and other sites, download the demo there and add it.

@@ -21,11 +21,14 @@ BODY, EYES, DUCK = 72, 64, 18  # game units: player height, eye height, how much
 LENS = 432  # radius of the scope picture
 SPREAD = 32  # the outline picture runs from black to white over this many pixels
 
-VERSION = 2  # of what study() writes: raise it when that changes, and every clip is looked at again
+VERSION = 4  # of what study() and edit.make_preview() write: raise it when that changes, and every clip is prepared again
 MOVES = {"scope": "Through the scope", "portal": "Victim portal", "dive": "Target dive", "radar": "Map flight",
          "flick": "Flick-through", "gun": "Gun stays", "burn": "Muzzle burn"}
 DIVE_IN = 0.7  # seconds before the first kill at which a dive comes out of the victim
-HOLD = ("gun", "portal", "scope", "burn")  # the old clip stands still from the kill on
+HOLD = ("gun", "portal", "scope", "burn")  # the old clip plays on until its kill is SHOWN, then stands still
+# Seconds from a kill until its message is in the picture (measured: it starts to fade in after 0.06 to 0.1). Standing
+# still at the kill itself showed the shot, but not that it hit. preview.js has the same.
+SHOWN = 0.15
 # Where a rifle in hand can be at 1080p, and three points on it: the gun twice and the hand.
 # shortcut: fits this machine's viewmodel settings, other ones need other numbers
 GUN_AREA = np.array([(900, 1080), (1060, 560), (1300, 540), (1600, 640), (1870, 900), (1870, 1080)])
@@ -179,11 +182,11 @@ def study(clip, states, player, out):
              "tone": [0.6, 0.6, 0.6]}
     kill = csdm.seconds(clip, clip["kills"][-1])
     video = cv2.VideoCapture(str(clip["clip"]))
-    image = frame_at(video, kill)
+    image = frame_at(video, kill + SHOWN)  # the picture a transition holds, so masks fit it
     if image is not None and image.shape == (H, W, 3):
         tone = image[:H // 2].mean(axis=(0, 1))[::-1]  # the colour of the air around here
         found["tone"] = [round(float(t), 3) for t in tone / max(tone.max(), 1) * 0.68]
-        place = next((a for a in found["last"] if a[0] >= kill - 0.01), None)
+        place = next((a for a in found["last"] if a[0] >= kill + SHOWN - 0.01), None)
         if place and (mask := find_outline(image, *place[1:])) is not None:
             inside, outside = (cv2.distanceTransform(m, cv2.DIST_L2, 5) for m in (mask, 1 - mask))
             y, x = np.unravel_index(inside.argmax(), inside.shape)

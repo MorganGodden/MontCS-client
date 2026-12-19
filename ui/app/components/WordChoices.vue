@@ -37,6 +37,6 @@ const emit = defineEmits<{ pick: [value: any] }>()
         </button>
       </div>
     </fieldset>
-    <UButton v-if="footer" class="mx-2 mt-1.5 text-[13px] text-muted underline underline-offset-4 hover:text-highlighted" @click="footer.run">{{ footer.label }}</UButton>
+    <UButton v-if="footer" class="mx-2 mt-2.5 text-[13px]" @click="footer.run">{{ footer.label }}</UButton>
   </div>
 </template>

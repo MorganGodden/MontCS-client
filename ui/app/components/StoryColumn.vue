@@ -4,7 +4,7 @@
 // in the timeline, and More settings.
 import type { Action, Choice } from '~/utils/choices'
 
-const { state, draft, choice, selected, openWord, openStep, copying, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, move, leaveOut, addSpare, start, lookId, setLook } = useMontage()
+const { state, draft, choice, selected, openWord, openStep, showIn, copying, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, move, leaveOut, addSpare, start, lookId, setLook } = useMontage()
 const looks = useLooks()
 const next = useNextStep()
 const shell = '__TAURI_INTERNALS__' in window
@@ -33,18 +33,18 @@ const filmed = (shape: string) => CAMERA[shape] ?? state.value.shapes[shape].toL
 // a choice under 'Comes in' leaves out the 'with a' the sentence needs: 'Hard cut', 'The gun staying', 'Through the scope'
 const wayIn = (kind: string) => cap(into(kind).replace(/^with (an? )?/, ''))
 const from = (angle: string) => ANGLE[angle] ?? state.value.angles[angle].toLowerCase()
-const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 
-type Part = { text?: string, id?: string, word?: string, what?: string }
+type Part = { text?: string, id?: string, word?: string, what?: string, end?: string }
 const t = (text: string): Part => ({ text })
-const w = (id: string, word: string, what: string): Part => ({ id, word, what })
+// end: the punctuation after a word, kept in its button: after the button, it can wrap onto a line of its own
+const w = (id: string, word: string, what: string, end = ''): Part => ({ id, word, what, end })
 const song = computed(() => state.value?.songs.find((x: any) => x.id === draft.value?.song))
 const videoParts = computed<Part[]>(() => {
   const d = draft.value
   if (!d?.shots.length) return []
   // the look comes after the clips, so any name reads: "A 1:04 cut of 12 clips in Velocity, set to Night Drive."
   return [t('A '), w('length', clock(d.seconds), 'the length'), t(' cut of '), w('clips', plural(d.shots.length, 'clip'), 'the clips'),
-    t(' in '), w('look', looks.get(lookId())?.name ?? '', 'the look'), t(', set to '), w('song', songTitle(song.value?.name ?? ''), 'the song'), t('.')]
+    t(' in '), w('look', looks.get(lookId())?.name ?? '', 'the look', ','), t(' set to '), w('song', songTitle(song.value?.name ?? ''), 'the song', '.')]
 })
 
 // --- The clicked clip. A replay goes with its clip; the clip that has a replay is filmed in the replay.
@@ -68,11 +68,9 @@ const clipParts = computed<Part[]>(() => {
     t(', filmed '), w('camera', filmed(c.shape), 'how it is filmed'), ...c.shape !== 'pov' ? [t(', '), w('angle', from(c.angle), 'where the camera is')] : [],
     t(', with big kill messages '), w('big', big.value ? 'on' : 'off', 'big kill messages'), t('.')]
 })
-const headline = computed(() => {
+const title = computed(() => {
   const s = shot.value, c = s && clip(s.id)
-  if (!c) return ''
-  const who = c.kills === 1 ? (c.tags.includes('wallbang') ? 'A wallbang' : 'A kill through smoke') : `${cap(NUM[c.kills] ?? String(c.kills))} kills`
-  return `${s.parent ? 'The replay: ' : ''}${who} with the ${c.weapons.join(' and the ')}, on ${mapName(c.map)}, round ${c.round}.`
+  return c ? `${s.parent ? 'The replay: ' : ''}${headline(c)}` : ''
 })
 const aside = computed(() => {
   const s = shot.value, c = s && clip(s.id), cam = camera.value
@@ -110,14 +108,14 @@ const panel = computed<Panel | null>(() => {
         label: `Add ${c.kills === 1 ? kills(c).toLowerCase() : kills(c)}, ${c.weapons.join(', ')}, ${mapName(c.map)} round ${c.round}`,
         desc: !c.recorded ? 'Recorded with your next recording.' : c.reused ? 'Also in a video you have not published.' : undefined,
         run: () => { addSpare(c.id, -1); openWord.value = null },
-      })), { label: 'Check for new matches', desc: 'Gets your latest games from Steam and records the new clips.', run: () => { start(true); openWord.value = null } }],
-      footer: { label: 'Open the library', run: () => { openStep.value = 'library' } },
+      })), { label: 'Check for new matches', desc: 'Gets your latest games from Steam and records the new clips.', run: () => { start(true, 'new'); openWord.value = null } }],
+      footer: { label: 'Open the library', run: () => showIn('clips') },
     }
     case 'song': return {
       legend: 'Song', name: 'song', value: choice.song ?? '',
       items: [{ value: '', label: 'Pick for me', desc: choice.song ? 'A song you have used least.' : `Now ${songTitle(song.value?.name ?? '')}.` },
         ...s.songs.map((x: any) => ({ value: x.id, label: songTitle(x.name), desc: x.uses ? `Used ${x.uses === 1 ? 'once' : `${x.uses} times`}` : 'Not used yet' }))],
-      pick: v => { choice.song = v || null; choice.drop = null; plan() }, footer: { label: 'Add a song', run: () => { openStep.value = 'library' } },
+      pick: v => { choice.song = v || null; choice.drop = null; plan() }, footer: { label: 'Add a song', run: () => showIn('songs') },
     }
     case 'into': return way.value && {
       legend: 'Comes in', name: 'into', columns: 2, value: way.value.wanted ?? 'auto',
@@ -135,7 +133,7 @@ const panel = computed<Panel | null>(() => {
     }
     case 'big': return cam && {
       legend: 'Big kill messages', name: 'big', value: big.value,
-      items: [{ value: false, label: 'Off' }, { value: true, label: 'On', desc: 'Your killfeed shows large below the crosshair after each kill. On by itself for smoke kills and wallbangs.' }],
+      items: [{ value: false, label: 'Off' }, { value: true, label: 'On', desc: 'Your kills show large after each kill: in 16:9 in place of the killfeed, on vertical below the crosshair. On by itself for smoke kills and wallbangs.' }],
       pick: v => setEmphasis(cam.id, v),
     }
   }
@@ -163,16 +161,16 @@ const word = 'cursor-pointer underline decoration-1 underline-offset-[.15em] tra
 
 <template>
   <aside aria-label="Your video" class="min-w-0 overflow-y-auto border-s border-default px-11 pt-10 pb-8 max-[1100px]:px-8 max-[860px]:px-6 max-[860px]:pt-7 [scrollbar-color:var(--ui-border-accented)_transparent] [scrollbar-width:thin]" @keydown.esc="openWord = null">
-    <UButton v-if="mode === 'clip'" class="-mt-1 mb-3.5 text-[13px] text-muted hover:text-highlighted" @click="selected = null">← The whole video</UButton>
-    <div class="mb-3.5 flex items-baseline justify-between gap-4">
+    <BackButton v-if="mode === 'clip'" class="-mt-1 mb-4" @click="selected = null">Back to the whole video</BackButton>
+    <div class="mb-3.5 flex items-center justify-between gap-4">
       <p role="status" class="font-mono text-[11px] tracking-[.14em] text-muted uppercase">{{ kicker }}</p>
-      <UButton v-if="mode === 'video' && next.sentence" class="text-[13px] text-muted hover:text-highlighted" @click="more = true; openWord = null">More settings</UButton>
+      <UButton v-if="mode === 'video' && next.sentence" class="shrink-0 text-[13px]" @click="more = true; openWord = null">More settings</UButton>
     </div>
 
     <MoreSettings v-if="mode === 'more'" @done="more = false" />
 
     <template v-else-if="mode === 'clip'">
-      <h2 class="mb-3.5 font-serif text-[38px] leading-[1.08] max-[1100px]:text-[32px] max-[860px]:text-[28px] tracking-[-.01em] text-highlighted">{{ headline }}</h2>
+      <h2 class="mb-3.5 font-serif text-[38px] leading-[1.08] max-[1100px]:text-[32px] max-[860px]:text-[28px] tracking-[-.01em] text-highlighted">{{ title }}</h2>
       <p class="font-serif text-[25px] leading-[1.3] max-[860px]:text-[22px]">
         <template v-for="(p, i) in clipParts" :key="i">
           <button
@@ -185,10 +183,10 @@ const word = 'cursor-pointer underline decoration-1 underline-offset-[.15em] tra
       <ul v-if="aside.length" class="mt-4 space-y-1 text-[13px] text-muted">
         <li v-for="a in aside" :key="a">{{ a }}</li>
       </ul>
-      <div v-if="!shot.parent" class="mt-6.5 flex gap-5.5 border-t border-default pt-4">
-        <UButton :disabled="at === 0" class="text-muted hover:text-highlighted" @click="move(selected!, at - 1)">Move earlier</UButton>
-        <UButton :disabled="at === draft.shots.length - 1" class="text-muted hover:text-highlighted" @click="move(selected!, at + 1)">Move later</UButton>
-        <UButton class="ms-auto text-muted hover:text-highlighted" @click="leaveOut(selected!)">Leave out</UButton>
+      <div v-if="!shot.parent" class="mt-6.5 flex flex-wrap gap-2 border-t border-default pt-4">
+        <UButton :disabled="at === 0" @click="move(selected!, at - 1)">Move earlier</UButton>
+        <UButton :disabled="at === draft.shots.length - 1" @click="move(selected!, at + 1)">Move later</UButton>
+        <UButton class="ms-auto" @click="leaveOut(selected!)">Leave out</UButton>
       </div>
     </template>
 
@@ -199,9 +197,9 @@ const word = 'cursor-pointer underline decoration-1 underline-offset-[.15em] tra
         <p class="font-serif text-[46px] leading-[1.1] tracking-[-.01em] text-highlighted max-[1100px]:text-[40px] max-[860px]:text-[34px]">
           <template v-for="(p, i) in videoParts" :key="i">
             <button
-              v-if="p.word" type="button" :class="[word, openWord === p.id ? 'italic decoration-primary' : 'decoration-(--color-underline)']"
+              v-if="p.word" type="button" class="cursor-pointer"
               :aria-expanded="openWord === p.id" :aria-controls="openWord === p.id ? 'choices' : undefined" :aria-label="`${p.word}: ${p.what}. Change it`" @click="toggle(p.id!)"
-            >{{ p.word }}</button><template v-else>{{ p.text }}</template>
+            ><span :class="[word, openWord === p.id ? 'italic decoration-primary' : 'decoration-(--color-underline)']">{{ p.word }}</span>{{ p.end }}</button><template v-else>{{ p.text }}</template>
           </template>
         </p>
         <WordChoices v-if="panel" id="choices" v-bind="panel" @pick="pick" />
@@ -216,6 +214,7 @@ const word = 'cursor-pointer underline decoration-1 underline-offset-[.15em] tra
       <div v-if="next.kind === 'song'" class="mt-6"><SongForm first /></div>
       <div v-if="next.kind === 'signin' && !shell" class="mt-6"><SignIn /></div>
       <GoldButton v-if="next.go" large class="mt-6" @click="next.go.run()">{{ next.go.label }}</GoldButton>
+      <UButton v-if="next.more" class="mt-6 h-10 px-4" @click="next.more.run()">{{ next.more.label }}</UButton>
       <ul v-if="notes.length" class="mt-6 space-y-1 text-[13px]">
         <li v-for="([text, failed], i) in notes" :key="i" class="wrap-anywhere" :class="failed ? 'text-error' : 'text-muted'">{{ text }}</li>
       </ul>

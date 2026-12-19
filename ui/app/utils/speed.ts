@@ -1,10 +1,10 @@
 // The setup window's speed curve (SpeedChart): how fast one sample clip plays with each timing, worked out as edit.py
 // does (speeds() there, from TIMINGS, which the engine reports as state.timings). The sample: three kills at these
-// seconds of footage, cut to a song at 120 BPM.
+// seconds of footage, cut to a song at 120 BPM. scripts/examples.py renders the same clip, and says its KILLS and END.
 export type Timing = { speed: number, min: number, max: number, kill: number, hold: number, ease: number, cruise: number, burst: number, at: number, lead: number, lead_speed: number }
 export type Curve = { points: [number, number][], kills: number[], length: number }
 
-const STEP = 1 / 120, BEAT = 0.5, KILLS = [1.6, 5.0, 6.3], END = 6.8
+const STEP = 1 / 120, BEAT = 0.5, KILLS = [2.9375, 4.140625, 5.375], END = 5.875
 const clamp = (x: number) => Math.min(Math.max(x, 0), 1)
 const smooth = (x: number) => { const c = clamp(x); return c * c * (3 - 2 * c) }
 

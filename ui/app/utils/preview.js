@@ -6,11 +6,25 @@
 /** Source seconds for song time t, read off the curve that curve() in edit.py made: one value per frame. */
 /** How much a shot's big kill messages show at music time t, from 0 to 1, and how much larger than at rest they
  * are: callout() in edit.py. */
-export function callout(shot, t) {
+export function callout(shot, t, vertical) {
   const since = shot?.emphasis ? shot.times.slice(1, -1).filter(k => k <= t).map(k => t - k) : []
-  if (!since.length) return [0, 1]
+  if (!since.length) return [shot?.emphasis && !vertical ? 1 : 0, 1]
   const gone = Math.min(...since), smooth = x => { const c = Math.min(Math.max(x, 0), 1); return c * c * (3 - 2 * c) }
-  return [smooth(gone / 0.06) * (1 - smooth((gone - CALLOUT + 0.3) / 0.3)), 1 + 0.35 * (1 - smooth(gone / 0.2))]
+  return [vertical ? smooth(gone / 0.06) * (1 - smooth((gone - CALLOUT + 0.3) / 0.3)) : 1, 1 + 0.35 * (1 - smooth(gone / 0.2))]
+}
+
+/** How far down CS2's own killfeed reaches at a second of a clip with big kill messages, which replace it, or 0:
+ * feed_bottom() in edit.py. */
+export function feedBottom(shot, at) {
+  const rows = Math.min((shot?.feed ?? []).filter(([start, end]) => start <= at && at < end).length, 5)
+  return rows ? 186 + 34 * rows : 0
+}
+
+/** The angle of a preset's dark corners, in radians. MontCS's looks write it as a part of PI ("vignette=PI/7"), a look
+ * of one's own as a number ("vignette=0.448799"). */
+export function corners(vignette) {
+  const [, part, number] = /=(PI\/)?([\d.]+)/.exec(vignette || '') ?? [, '', 0]
+  return part ? Math.PI / number : Number(number)
 }
 
 export function remap(shot, t) {
@@ -22,12 +36,14 @@ export function remap(shot, t) {
 const FPS = 60, OVERRUN = 0.25  // as in edit.py
 const AHEAD = 24  // frames decoded past the one showing, so the next ones are ready in time even at burst speed
 const CALLOUT = 1.5  // seconds the big kill messages show after a kill, as in edit.py
+const SHOWN = 0.15  // seconds from a kill until its message is in the picture, as in moves.py
 const MIXES = ['none', 'fade', 'fadewhite', 'smoothleft', 'smoothup', 'zoomin', 'hblur']
 // The transitions of moves.py. The numbers they run on come from frames() there, compose() draws the same as blend().
 const MOVES = {gun: 9, dive: 10, flick: 11, portal: 12, scope: 13, burn: 14, radar: 15}
 const ART = {gun: s => `/files/preview/${s.id}-gun.png`, portal: s => `/files/preview/${s.id}-outline.png`, burn: s => `/files/preview/${s.id}-flash.png`}
 const VERTEX = `attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }`
-// Each video frame is 960x710: the game picture, then the killfeed rows, then their mask.
+// Each video frame is 960x710: the game picture, then the killfeed rows, then their mask. Beside those, for vertical: the
+// part of the game picture long killfeed rows reach into, without them (for_preview() in edit.py).
 const FRAGMENT = `precision highp float;
 varying vec2 uv;
 uniform sampler2D a, b, art;
@@ -35,7 +51,8 @@ uniform mat3 a0, a1, b0, b1, m0, m1;  // output to source pixels now and one fra
 uniform vec4 v, v1, v2, v3;
 uniform vec3 next;  // v.xyz one frame later
 uniform vec4 moveA, moveB;   // zoom margin, shift x, shift y, flash
-uniform vec3 calloutA, calloutB;  // the big kill messages: how much they show, how much larger than at rest, and if the clip has them
+// the big kill messages: how much they show, how much larger than at rest, if the clip has them, and down to where they hide CS2's own
+uniform vec4 calloutA, calloutB;
 uniform float hasA, hasB, progress, vertical, killfeed, vignette;
 uniform int mix_;
 uniform vec4 grade;          // contrast, saturation, gamma, cool tint
@@ -43,15 +60,39 @@ const float GAME = 1080. / 1420., FEED = 170. / 1420.;
 
 const vec2 SIZE = vec2(1920., 1080.);
 
+vec3 game(sampler2D tex, vec4 call, vec2 at) {
+  at.y = clamp(at.y, .001, .999);
+  vec3 c = texture2D(tex, vec2(at.x, at.y * GAME)).rgb;
+  vec2 p = at * SIZE;
+  if (vertical > .5 && p.x > 920. && p.x < 1268. && p.y > 172. && p.y < 400.) {
+    vec2 t = p.y < 340. ? p - vec2(920., 172.) : p + vec2(480., -340.);
+    t = vec2(t.x / 1920., GAME + t.y / 1420.);
+    c = mix(c, texture2D(tex, t).rgb, smoothstep(.4, .6, texture2D(tex, t + vec2(0., FEED)).r));
+  }
+  float there = min(p.x - 1006., 1670. - p.x) / 24.;
+  if (there > 0. && p.y > 176. && p.y < call.w) {  // hide_feed() in edit.py
+    vec3 above = texture2D(tex, vec2(p.x, 352. - p.y) / vec2(1920., 1420.)).rgb, below = texture2D(tex, vec2(p.x, 2. * call.w - p.y) / vec2(1920., 1420.)).rgb;
+    c = mix(c, mix(above, below, smoothstep(176., call.w, p.y)), min(there, 1.));
+  }
+  return c;
+}
 vec2 spot(vec2 at, vec4 move) {
   vec2 s = vertical > .5 ? vec2(.5 + (at.x - .5) * 608. / 1920., at.y) : at;
   return move.x + s * (1. - 2. * move.x) + move.yz;
 }
-vec3 finish(sampler2D tex, vec3 c, vec2 at, vec3 call) {
-  if (call.x > 0.) {  // the killfeed rows large below the crosshair: with_callout() in edit.py
-    vec2 screen = vertical > .5 ? vec2(1080., 1920.) : vec2(1920., 1080.);
+vec3 finish(sampler2D tex, vec3 c, vec2 at, vec4 call) {
+  if (call.x > 0.) {  // the killfeed rows large, below the crosshair or over CS2's own: with_callout() in edit.py
+    vec2 screen = vertical > .5 ? vec2(1080., 1920.) : SIZE;
     float s = (vertical > .5 ? 1.8 : 2.) * call.y;
-    vec2 f = (at * screen - vec2(screen.x / 2. - 360. * s, vertical > .5 ? 1150. : 640.)) / s;  // killfeed pixels
+    vec2 f = (at * screen - (vertical > .5 ? vec2(540. - 360. * s, 1150.) : vec2(1670. - 720. * s, 176.))) / s;  // killfeed pixels
+    if (vertical < .5 && f.x > 0. && f.x < 720. && f.y > 0. && f.y < 170.) {  // lined up on the right: how far does this row reach?
+      float reach = 0., line = GAME + FEED + (floor(f.y / 34.) * 34. + 16.) / 1420.;
+      for (int i = 0; i < 9; i++) {
+        float further = reach + 180. / exp2(float(i));
+        if (texture2D(tex, vec2((960. + further) / 1920., line)).r > .5) reach = further;
+      }
+      f.x -= 360. - floor(reach + .5);
+    }
     if (f.x > 0. && f.x < 720. && f.y > 0. && f.y < 170.) {
       vec2 t = vec2((600. + f.x) / 1920., GAME + f.y / 170. * FEED);
       c = mix(c, texture2D(tex, t).rgb, smoothstep(.4, .6, texture2D(tex, t + vec2(0., FEED)).r) * call.x);
@@ -71,23 +112,23 @@ vec3 finish(sampler2D tex, vec3 c, vec2 at, vec3 call) {
   }
   return c;
 }
-vec3 clip(sampler2D tex, float has, vec4 move, vec3 call, vec2 at) {
+vec3 clip(sampler2D tex, float has, vec4 move, vec4 call, vec2 at) {
   if (has < .5) return vec3(.09, .13, .17);
   vec2 s = spot(at, move);
-  return finish(tex, texture2D(tex, vec2(s.x, clamp(s.y, 0.001, .999) * GAME)).rgb + move.w, at, call);
+  return finish(tex, game(tex, call, s) + move.w, at, call);
 }
 vec3 A(vec2 at) { return clip(a, hasA, moveA, calloutA, at); }
 vec3 B(vec2 at) { return clip(b, hasB, moveB, calloutB, at); }
 
 vec2 through(mat3 m, vec2 p) { vec3 h = m * vec3(p, 1.); return h.xy / h.z; }
-vec3 sweep(sampler2D tex, mat3 from, mat3 to, vec2 p) {
+vec3 sweep(sampler2D tex, vec4 call, mat3 from, mat3 to, vec2 p) {
   vec3 c = vec3(0.);
   float grain = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);  // fine noise instead of stripes
   for (int i = 0; i < 14; i++) {
     float k = (float(i) + grain) / 14. * .8;
     vec2 s = through(from * (1. - k) + to * k, p) / SIZE;
     s = 1. - abs(mod(s, 2.) - 1.);  // mirrored past the edges
-    c += texture2D(tex, vec2(s.x, clamp(s.y, .001, .999) * GAME)).rgb;
+    c += game(tex, call, s);
   }
   return c / 14.;
 }
@@ -152,20 +193,20 @@ vec3 compose(vec2 p) {
   if (mix_ == 9) {
     float slid = -a0[2][0], soft = max(abs(a1[2][0] - a0[2][0]), 2.);
     float there = v.x > 0. ? smoothstep(0., 1., (p.x - slid) / soft) : smoothstep(0., 1., (1920. + slid - p.x) / soft);
-    return mix(mix(sweep(b, b0, b1, p), sweep(a, a0, a1, p), there), texture2D(a, vec2(p.x / 1920., clamp(p.y / 1080., .001, .999) * GAME)).rgb,
+    return mix(mix(sweep(b, calloutB, b0, b1, p), sweep(a, calloutA, a0, a1, p), there), game(a, calloutA, p / SIZE),
       texture2D(art, p / SIZE).r * (1. - v.y));
   }
-  if (mix_ <= 11) return progress < .5 ? sweep(a, a0, a1, p) : sweep(b, b0, b1, p);
+  if (mix_ <= 11) return progress < .5 ? sweep(a, calloutA, a0, a1, p) : sweep(b, calloutB, b0, b1, p);
   if (mix_ == 12) {
     float edge = (texture2D(art, through(m0, p) / SIZE).r - .5) * 32. * v.x;
     float inside = smoothstep(-1., 1., edge) * v.y, near = min(edge, 0.) / 9.;
-    return mix(sweep(a, a0, a1, p), sweep(b, b0, b1, p), inside)
+    return mix(sweep(a, calloutA, a0, a1, p), sweep(b, calloutB, b0, b1, p), inside)
       + exp(-near * near) * (1. - inside) * (1. - progress) * v.y * vec3(1., .35, .35);
   }
-  if (mix_ == 13) return (mix(sweep(a, a0, a1, p), sweep(b, b0, b1, p), v.y) + v.z) * (1. - smoothstep(v.x - 14., v.x, length(off)));
+  if (mix_ == 13) return (mix(sweep(a, calloutA, a0, a1, p), sweep(b, calloutB, b0, b1, p), v.y) + v.z) * (1. - smoothstep(v.x - 14., v.x, length(off)));
   if (mix_ == 14) {
     float gone = smoothstep(0., .08, texture2D(art, p / SIZE).r - 1. + 1.1 * progress);
-    return mix(sweep(a, a0, a0, p), sweep(b, b0, b0, p), gone) + (1. - abs(2. * gone - 1.)) * (1. - progress) * vec3(1.3, .8, .3);
+    return mix(sweep(a, calloutA, a0, a0, p), sweep(b, calloutB, b0, b0, p), gone) + (1. - abs(2. * gone - 1.)) * (1. - progress) * vec3(1.3, .8, .3);
   }
   vec3 c = vec3(0.);
   float away, grain = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -176,8 +217,8 @@ vec3 compose(vec2 p) {
     if (i == 0) away = far;
   }
   // the footage turns into the model from the player outwards, and back at the other end
-  if (v3.x < FAR) c = mix(sweep(a, a0, a0, p), c, spread(away, v3.x)) + front(away, v3.x);
-  if (v3.y > 0.) c = mix(c, sweep(b, b0, b0, p), spread(away, v3.y)) + front(away, v3.y);
+  if (v3.x < FAR) c = mix(sweep(a, calloutA, a0, a0, p), c, spread(away, v3.x)) + front(away, v3.x);
+  if (v3.y > 0.) c = mix(c, sweep(b, calloutB, b0, b0, p), spread(away, v3.y)) + front(away, v3.y);
   return c;
 }
 void main() {
@@ -255,7 +296,7 @@ export class Preview {
       clips: new Map(), files: new Map(), songUrl: '', playId: 0})
     // A view is one canvas with its own WebGL context, and what it last uploaded. Only the ones shown (on) are drawn.
     this.views = Object.entries(canvases).map(([format, canvas]) => ({
-      canvas, vertical: format === 'vertical', on: format === 'vertical', uploaded: [], held: [], shown: null,
+      canvas, vertical: format === 'vertical', on: format === 'vertical', uploaded: [], held: [], seconds: [], shown: null,
       gl: canvas.getContext('webgl', {preserveDrawingBuffer: true}),
     }))
     this.works = this.views.every(view => view.gl) && typeof VideoDecoder !== 'undefined'
@@ -420,11 +461,12 @@ export class Preview {
     return clip
   }
 
-  /** The frame of a clip the plan wants at song time t, as [n, VideoFrame], or null while none is decoded yet. */
-  follow(shot, t) {
+  /** The frame of a clip the plan wants at song time t, as [n, VideoFrame], or null while none is decoded yet. last:
+   * the moment of the clip at which it stops and stands still. */
+  follow(shot, t, last = shot.length) {
     const clip = this.clip(shot.id)
     if (!clip) return null
-    const want = Math.min(Math.max(remap(shot, t), 0), shot.length)
+    const want = Math.min(Math.max(remap(shot, t), 0), last)
     return clip.at(Math.round(want * clip.fps))
   }
 
@@ -444,12 +486,13 @@ export class Preview {
       if (this.time >= this.end - this.start) { this.time = this.end - this.start; this.pause() }
       this.onTime(this.time)
     }
-    for (const view of this.views) if (view.on) this.draw(view)
+    // no width: the library hides it. Frames drawn unseen pile up, and the page waits for them when it is back
+    for (const view of this.views) if (view.on && view.canvas.clientWidth) this.draw(view)
   }
 
   /** Draws the frame of this moment on one view. Each view works this out for itself; the decoded frames are shared. */
   draw(view) {
-    const {gl, textures, uploaded, held} = view, {line} = this, {shots, preset} = line, t = this.start + this.time
+    const {gl, textures, uploaded, held, seconds: shown} = view, {line} = this, {shots, preset} = line, t = this.start + this.time
     let i = shots.length - 1
     while (i > 0 && t < shots[i].times[0]) i--
     // A transition is centred on its cut: find the one that is running, if any
@@ -470,15 +513,15 @@ export class Preview {
     const active = [from, to], next = shots[shots.indexOf(to) + 1]
     const uniform = (key, ...values) => gl[`uniform${values.length}f`](view.uniform(key), ...values)
     active.forEach((shot, unit) => {
-      const still = kept && shot === from, frame = shot && this.follow(shot, still ? (Math.round(to.times[0] * FPS) - to.transition[1] / 2) / FPS : t)
+      const still = kept && shot === from, frame = shot && this.follow(shot, t, still ? shot.source.at(-2) + SHOWN : undefined)
       if (frame && uploaded[unit] !== frame[1]) {  // a new frame: upload it, once
         gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, textures[unit])
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, frame[1])
-        uploaded[unit] = frame[1]; held[unit] = shot.id
+        uploaded[unit] = frame[1]; held[unit] = shot.id; shown[unit] = frame[0] / this.clip(shot.id).fps
       }
       uniform(unit ? 'hasB' : 'hasA', shot && held[unit] === shot.id ? 1 : 0)
       uniform(unit ? 'moveB' : 'moveA', ...(shot ? this.move(shot, t, shot === to ? echo : []) : [0, 0, 0, 0]))
-      uniform(unit ? 'calloutB' : 'calloutA', ...callout(shot, t), shot?.emphasis ? 1 : 0)
+      uniform(unit ? 'calloutB' : 'calloutA', ...callout(shot, t, view.vertical), shot?.emphasis ? 1 : 0, feedBottom(shot, shown[unit]))
     })
     if (own) {
       const at = Math.min(frame, to.steps.length - 1), k = Math.min(Math.floor(at), to.steps.length - 2), between = at - k
@@ -500,7 +543,7 @@ export class Preview {
     for (const [id, clip] of this.clips) if (!active.some(s => s?.id === id) && next?.id !== id) { clip.close(); this.clips.delete(id) }
     const number = (key, otherwise) => Number((preset.color || '').match(new RegExp(`${key}=([\\d.]+)`))?.[1] ?? otherwise)
     uniform('grade', number('contrast', 1), number('saturation', 1), number('gamma', 1), /colorbalance/.test(preset.color) ? 1 : 0)
-    uniform('vignette', preset.vignette ? Math.PI / Number(preset.vignette.split('/')[1]) : 0)
+    uniform('vignette', corners(preset.vignette))
     uniform('killfeed', preset.killfeed ? 1 : 0); uniform('vertical', view.vertical ? 1 : 0); uniform('progress', progress)
     gl.uniform1i(view.uniform('mix_'), MOVES[name] ?? MIXES.indexOf(name))
     gl.viewport(0, 0, view.canvas.width, view.canvas.height)

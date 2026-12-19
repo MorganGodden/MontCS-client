@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from collections import defaultdict
 from pathlib import Path
@@ -33,6 +34,7 @@ SILENT = "CS2-montage-silent"
 GB_PER_SECOND = 1.0  # measured: 0.95 GB of raw frames per recorded second at 1080p120
 LATE = 4  # measured: recordings show and play everything this many ticks earlier than the demo says
 SPLIT_GAP, LEAD, TAIL = 6 * TICK, 3 * TICK, 2 * TICK
+FEED_LASTS, OWN_FEED_LASTS = 5.7, 8.2  # seconds a killfeed row stays (measured: 5.25 and 7.85) and the next ones take to move up
 # Model weights by file name: where they come from and their sha256. Licences: beat_this MIT, SAM Apache-2.0,
 # torchvision's Mask R-CNN none stated (trained on COCO).
 # shortcut: upstream URLs, which can move or vanish; point them at our own storage once there is one.
@@ -283,6 +285,11 @@ def seconds(clip, tick):
     return (tick - clip["start"] - LATE) / TICK
 
 
+def feed(clip):
+    """When each killfeed row is in a clip's recording, the player's own and everyone else's: [[from, to]] in seconds."""
+    return [[seconds(clip, tick), seconds(clip, tick) + (OWN_FEED_LASTS if own else FEED_LASTS)] for tick, own in clip["feed"]]
+
+
 def positions(demo, clips):
     """Where everyone is and looks during each of these clips of one demo: [{player: {tick: {...}}}]."""
     numbers = ("x", "y", "z", "yaw", "pitch", "is alive", "is ducking", "is scoping")
@@ -336,6 +343,8 @@ def find_clips(match, me):
                 tags.insert(0, f"1v{clutches[rnd]} clutch")
                 score += 6 * clutches[rnd]
             clips.append({"round": rnd, "start": max(1, first - LEAD), "end": end, "kills": [k["tick"] for k in g],
+                          "feed": [[k["tick"], me in (k["killerSteamId"], k["victimSteamId"], k.get("assisterSteamId"))] for k in match["kills"]
+                                   if first - LEAD - OWN_FEED_LASTS * TICK < k["tick"] < end],
                           "victims": [k["victimSteamId"] for k in g],
                           "score": round(score, 1), "tags": tags,
                           "weapons": list(dict.fromkeys(k["weaponName"] for k in g))})
@@ -471,13 +480,18 @@ def inject():
 
 
 
-def lock_data():
+def lock_data(wait=45):  # seconds: the shell gives up on an engine after 60
     """Hold DATA/.lock for as long as this process runs; exit if another engine holds it, because a second one
-    would delete the first one's work in progress. Keep the returned file open."""
+    would delete the first one's work in progress. Keep the returned file open.
+    Waits a while first: after a restart, the engine from before may still be finishing what it was doing."""
     import fcntl  # shortcut: Linux only; Windows needs msvcrt.locking here
     lock = open(DATA / ".lock", "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        sys.exit("MontCS is already running")
-    return lock
+    until = time.monotonic() + wait
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return lock
+        except BlockingIOError:
+            if time.monotonic() > until:
+                sys.exit("MontCS is already running")
+            time.sleep(0.2)

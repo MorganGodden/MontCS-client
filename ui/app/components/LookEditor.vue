@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // Every setting of a look (DESIGN.md, Looks), in groups: a slider, a list, toggles or a pair of choices per row. It
 // changes nothing itself: it says what changed (change) and which setting the person is on (focus), for its example.
+// Pointing at a row does not count: the example would start over with every row passed or scrolled by.
 import type { Control, Look } from '~/utils/looks'
 const props = defineProps<{ look: Look, focus: string | null }>()
 const emit = defineEmits<{ change: [look: Look], focus: [id: string] }>()
 
-const set = (id: string, value: any) => emit('change', { ...props.look, [id]: value })
+const set = (id: string, value: any) => { emit('change', { ...props.look, [id]: value }); emit('focus', id) }
 const shown = (c: Control) => Math.round((props.look[c.id] as number) * c.scale! * 10) / 10
 const slide = (c: Control, e: Event) => set(c.id, Number((e.target as HTMLInputElement).value) / c.scale!)
 /** A look needs at least one way between clips. */
@@ -21,7 +22,7 @@ const row = 'grid min-h-8 grid-cols-[116px_minmax(0,1fr)_58px] items-center gap-
   <fieldset v-for="[legend, controls] in GROUPS" :key="legend" class="m-0 mb-1 min-w-0 border-0 border-t border-default p-0 pt-2.5 pb-1">
     <legend class="float-left w-full pb-1 font-mono text-[11px] tracking-[.14em] text-muted uppercase">{{ legend }}</legend>
     <div class="clear-left">
-      <div v-for="c in controls" :key="c.id" :class="[row, focus === c.id && 'bg-accented']" @mouseenter="focus !== c.id && emit('focus', c.id)">
+      <div v-for="c in controls" :key="c.id" :class="[row, focus === c.id && 'bg-accented']">
         <template v-if="c.kind === 'range'">
           <label :for="`look-${c.id}`">{{ c.label }}</label>
           <input

@@ -10,7 +10,11 @@ const draft = shallowRef<any>(null)
 const problem = ref('')
 const stopped = ref('')  // why the engine is gone, once it is
 const selected = ref<string | null>(null)
-const openStep = ref<string | undefined>()  // the slideover that is open: library, finished (Exports) or settings
+const openStep = ref<string | undefined>()  // what the masthead opened: the library page, or the looks or settings slideover
+// The library page: the shelf that is open, and what is picked on each (an id; a video by its name)
+export type Shelf = 'exports' | 'clips' | 'songs' | 'matches'
+const shelf = reactive<{ open: Shelf, exports: string | null, clips: string | null, matches: string | null }>({ open: 'exports', exports: null, clips: null, matches: null })
+watch(openStep, step => { if (step === 'library') preview.value?.pause() })
 // The word of the column's sentence whose choices are open (DESIGN.md, The sentence); the timeline opens 'into' too.
 const openWord = ref<string | null>(null)
 // The platform whose safe zones show over the vertical picture (utils/zones.ts), kept for the next time
@@ -101,14 +105,15 @@ async function refresh() {
   polling = true
   try {
     state.value = await api('/state')
-    // what a new plan needs; a finished recording or gun cam job may have added only a gun cam, which the clips do not show.
+    // what a new plan needs; a finished recording or gun cam job may have added only a gun cam, which the clips do not show,
+    // and a preview job ends with the transitions its clips offer.
     // Not a failed gun cam job: the new plan would start it again, for ever
-    const s = state.value, recorded = s.jobs.findLast((j: any) => j.kind === 'start' ? ['done', 'failed'].includes(j.state) : j.kind === 'camera' && j.state === 'done')?.id
+    const s = state.value, recorded = s.jobs.findLast((j: any) => j.kind === 'start' ? ['done', 'failed'].includes(j.state) : ['camera', 'preview'].includes(j.kind) && j.state === 'done')?.id
     const now = JSON.stringify([s.clips, s.songs, s.videos, s.matches, s.licensed, recorded])
     const names = s.videos.map((v: any) => v.name)
     if (videoNames && names.some((n: string) => !videoNames!.includes(n))) {
       Object.assign(choice, { song: null, drop: null, order: null, without: [], cams: {}, emphasis: {}, seconds: null, look: null })  // the next video starts fresh
-      openStep.value = 'finished'
+      showIn('exports', names.find((n: string) => !videoNames!.includes(n)))
     }
     videoNames = names
     if (now !== library) { library = now; await plan() }
@@ -143,14 +148,24 @@ async function plan() {
 }
 
 // --- Actions
-const start = (fetchMatches: boolean) => act(async () => { preview.value?.pause(); await api('/start', { json: { ...asked(), fetch: fetchMatches } }); await refresh() })
+/** Opens the library at a shelf, and at one thing on it, which no filter may hide. */
+function showIn(open: Shelf, id?: string) {
+  shelf.open = open
+  if (id && open !== 'songs') { shelf[open] = id; clearFilters(open) }
+  openStep.value = 'library'
+  // what was clicked is gone with its shelf: the focus goes to what it opened
+  if (id) setTimeout(() => document.getElementById('picked')?.focus())
+}
+/** Gets new matches if asked, and records what the video needs. more: also clips it does not need, all there are or
+ * those of the new matches. */
+const start = (fetchMatches: boolean, more?: 'new' | 'all') => act(async () => { preview.value?.pause(); await api('/start', { json: { ...asked(), fetch: fetchMatches, more } }); await refresh() })
 /** After CS2 closed: get the new matches and record, as the Start button does. Without a license or a song, the
  * page says what is needed first; a start that is already under way is left to finish. */
 async function recordHighlights() {
   await refresh()
   const s = state.value
   if (!s?.licensed || !s.songs.length || s.jobs.some((j: any) => j.kind === 'start' && ['waiting', 'running'].includes(j.state))) return
-  await start(true)
+  await start(true, s.matches.length ? 'new' : undefined)  // the first time, only what a video needs: all of it can take long
 }
 const exportVideo = () => act(async () => {
   preview.value?.pause()
@@ -224,7 +239,7 @@ function finishDownloads() {
 export function useMontage() {
   toast ??= useToast()
   return {
-    state, draft, problem, stopped, connect, offerUpdate, selected, openStep, openWord, safeZones, songInfo, preview, time, span, playState, volume, copying, choice, changed,
+    state, draft, problem, stopped, connect, offerUpdate, selected, openStep, shelf, showIn, openWord, safeZones, songInfo, preview, time, span, playState, volume, copying, choice, changed,
     length, lengthName, setLength, setDefaultLength, lookId, setLook, takeDefaults,
     api, act, refresh, plan, start, exportVideo, undo, keepLook, clip, cut, named,
     move, leaveOut, addSpare, setCut, setCam, setEmphasis, moveDrop, take, download,

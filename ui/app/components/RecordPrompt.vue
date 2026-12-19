@@ -17,10 +17,10 @@ onUnmounted(() => removeEventListener('keydown', key))
       <h2 class="mt-1 font-serif text-[28px] leading-[1.1] text-highlighted">Make a video of your highlights?</h2>
       <p class="mt-1.5 text-sm leading-relaxed text-pretty text-muted">MontCS gets the matches you just played from Steam, picks your best clips and records them. CS2 opens by itself for that.</p>
     </div>
-    <div class="flex items-center gap-5">
+    <div class="flex items-center gap-3">
       <GoldButton autofocus @click="answer('record')">Record highlights</GoldButton>
-      <UButton class="text-muted hover:text-highlighted" @click="answer('later')">Not now</UButton>
-      <UButton class="ms-auto text-[13px] text-dimmed hover:text-muted" @click="answer('never')">Don't ask again</UButton>
+      <UButton class="h-10 px-4" @click="answer('later')">Not now</UButton>
+      <UButton class="ms-auto h-10 text-[13px]" @click="answer('never')">Don't ask again</UButton>
     </div>
   </main>
 </template>

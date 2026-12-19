@@ -91,7 +91,7 @@ try {
     await page.keyboard.press('Escape')
   }
   await step('a seam: the next clip\'s way in', () => page.locator('button[aria-label^="Transition into"]').nth(1).click())
-  await page.getByRole('button', { name: '← The whole video' }).click()
+  await page.getByRole('button', { name: 'Back to the whole video' }).click()
   await step('More settings', () => page.getByRole('button', { name: 'More settings' }).click())
   await page.getByRole('button', { name: 'Done' }).click()
   await step('View, with safe zones on', async () => {
@@ -102,7 +102,7 @@ try {
   await page.keyboard.press('Escape')
   await step('the key', () => page.getByRole('button', { name: 'Key' }).click())
   await page.keyboard.press('Escape')
-  for (const name of ['Library', 'Looks', 'Exports', 'Settings']) {
+  for (const name of ['Looks', 'Settings']) {
     await step(`the ${name} slideover`, () => page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click())
     if (name === 'Looks') {
       await step('the Looks slideover, editing a look of your own', () => page.getByRole('button', { name: 'New look' }).click())
@@ -110,7 +110,12 @@ try {
       await step('the Looks slideover, a name MontCS keeps', async () => {
         await page.getByLabel('Name of this look').fill('velocity'); await page.getByLabel('Name of this look').press('Enter')
       })
+      const name = page.getByLabel('Name of this look')
+      await name.fill('')  // what is typed stays as typed, also while it cannot be kept
+      if (await name.inputValue() !== '') throw new Error('the name came back while it was being changed')
+      await name.pressSequentially('Night'); await name.press('Enter')
       await step('the Looks slideover, with a look of your own', () => page.getByRole('button', { name: 'Done' }).click())
+      await page.getByRole('heading', { name: 'Night', exact: true }).waitFor({ timeout: 3000 })
       await step('the Looks slideover, adding a look someone shared', () => page.getByRole('button', { name: 'Add a look someone shared' }).click())
       await step('the Looks slideover, a shared look that cannot be read', async () => {
         await page.getByLabel('Paste the look someone shared with you').fill('{"not": "a look"}')
@@ -125,12 +130,34 @@ try {
     }
     await page.keyboard.press('Escape'); await page.waitForTimeout(300)
   }
+  const library = () => page.getByRole('button', { name: 'Library', exact: true }).click()
+  const shelf = name => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
+  const about = page => page.locator('aside[aria-label^="About"]')
+  await step('the library: exports', library)
+  await step('the library: an export from before its details were kept', () => page.getByRole('button', { name: /^8 Dec|^Dec 8/ }).click())
+  await step('the library: clips', () => shelf('Clips'))
+  await step('the library: clips, filtered', async () => {
+    await page.getByRole('combobox', { name: /^Weapon/ }).click(); await page.getByRole('option', { name: 'AK-47' }).click()
+  })
+  await step('the library: clips, filtered to none', () => page.getByRole('searchbox', { name: 'Filter clips' }).fill('nothing like this'))
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await step('the library: a clip that cannot be played', () => page.getByRole('button', { name: 'Watch this clip' }).click())
+  await step('the library: a recording that cannot be read', () => page.getByRole('main').getByRole('button', { name: /^3 kills, M4A1-S/ }).click())
+  await step('the library: a clip that is not recorded', () => page.getByRole('main').getByRole('button', { name: /^Not recorded yet/ }).click())
+  await step('the library: the match of a clip, by its link', () => about(page).getByRole('button', { name: /^Dust2/ }).click())
+  if (await page.evaluate(() => document.activeElement?.id) !== 'picked') { failed++; console.log('✗ a link in the library does not move the focus to what it opens') }
+  await step('the library: songs', () => shelf('Songs'))
+  await page.getByRole('button', { name: 'Back to your video' }).click()
+  await open('matches'); await step('the library, empty', library)
+  await step('the library: clips, with none', () => shelf('Clips'))
+  await step('the library: matches, with none', () => shelf('Matches'))
   await open('unrecorded'); await check('clips that are not recorded yet')
   await step('a clip whose gun cam is not recorded yet', () => page.locator('[role=option]').first().click())
   await open('failed'); await check('a clip that cannot be shown')
   await step('the sentence of a clip that cannot be shown', () => page.locator('[role=option]').first().click())
   await open('ready', 'main', { width: 720, height: 560 }); await check('ready, in the smallest window')
   await step('a seam, in the smallest window', () => page.locator('button[aria-label^="Transition into"]').nth(1).click())
+  await step('the library, in the smallest window', library)
   await open('first-run', 'main', { width: 720, height: 560 }); await check('first run, in the smallest window')
   await open('signed-out', 'sign-in', { width: 480, height: 470 }); await check('the sign-in window')
   await step('the sign-in window, with an error', async () => {
@@ -144,10 +171,10 @@ try {
   await step('the setup window: your own look, a setting picked', () => page.getByRole('slider', { name: 'Zoom' }).focus())
   await step('the setup window: your own look, a name MontCS keeps', () => page.getByLabel('Name', { exact: true }).fill('Cinematic'))
   await page.getByLabel('Name', { exact: true }).fill('My look')
-  await step('the setup window: your own look, fine-tuning its transitions', () => page.getByRole('button', { name: 'Fine-tune its transitions' }).click())
-  await page.getByRole('button', { name: '← Back' }).click()
-  await page.getByRole('button', { name: /Pick one of MontCS/ }).click()
-  await step('the setup window: fine-tuning, the look', () => page.getByRole('radio', { name: /^Velocity/ }).check())
+  await step('the setup window: the speed on your own look', next)
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('button', { name: /^Back to MontCS/ }).click()
+  await step('the setup window: the look picked', () => page.getByRole('radio', { name: /^Velocity/ }).check())
   await step('the setup window: speed', next)
   await step('the setup window: speed, another picked', () => page.getByRole('radio', { name: /^Rush/ }).check())
   await step('the setup window: effects', next)
@@ -155,9 +182,8 @@ try {
   await step('the setup window: gun cam', next)
   await step('the setup window: finish', next)
   await open('ready', 'setup', { width: 760, height: 540 }); await check('the setup window, in its smallest size')
-  await step('the setup window: speed, in its smallest size', async () => {
-    await page.getByRole('button', { name: 'Fine-tune speed, effects and more' }).click()
-  })
+  await step('the setup window: speed, in its smallest size', next)
+  await step('the setup window: effects, in its smallest size', next)
   // with motion, the signature is the WebGL sticker (where the browser has WebGL2; otherwise the SVG again)
   await open('ready', 'main', undefined, true)
   await page.locator('header canvas').waitFor({ state: 'visible', timeout: 5000 }).catch(() => console.log('    (no WebGL2 here: the SVG signature)'))

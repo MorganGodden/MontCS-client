@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -91,24 +92,28 @@ def test_blend():
 
 
 def test_callout():
-    """Big kill messages: they pop in at each kill and fade out, and land below the crosshair in both formats."""
+    """Big kill messages: they pop in at each kill; on vertical they land below the crosshair and fade out, on
+    landscape they lie over CS2's killfeed and stay."""
     shot = {"times": [0, 1, 1.5, 5], "emphasis": True}
-    shown = lambda t: edit.callout(shot, t)
-    assert shown(0.9) == (0, 1) and edit.callout({**shot, "emphasis": False}, 1.2) == (0, 1)
+    shown = lambda t: edit.callout(shot, t, True)
+    assert shown(0.9) == (0, 1) and edit.callout({**shot, "emphasis": False}, 1.2, True) == (0, 1)
+    assert edit.callout(shot, 0.5, False) == (1, 1) and edit.callout({**shot, "emphasis": False}, 0.5, False) == (0, 1)
+    assert edit.callout(shot, 1, False)[0] == 1 and edit.callout(shot, 4.9, False) == (1, 1)
     assert shown(1)[0] == 0 and np.isclose(shown(1)[1], 1.35) and shown(1.3) == (1, 1)
     assert shown(1.55)[1] > 1.2 and shown(1.5 + edit.CALLOUT - 0.2)[0] < 1 and shown(1.5 + edit.CALLOUT)[0] == 0
     # the preview's numbers are the same
     t = np.arange(0, 4, 0.01).tolist()
     script = (f"import {{callout}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};"
-              f"console.log(JSON.stringify({json.dumps(t)}.map(t => callout({json.dumps(shot)}, t))))")
+              f"console.log(JSON.stringify({json.dumps(t)}.flatMap(t => [true, false].map(v => callout({json.dumps(shot)}, t, v)))))")
     got = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
-    assert np.allclose(got, [edit.callout(shot, x) for x in t])
+    assert np.allclose(got, [edit.callout(shot, x, v) for x in t for v in (True, False)])
     # a frame with one killfeed row in its strip: dark game, bright row
     h = edit.H + 2 * edit.FEED_H
     raw = np.full(h * edit.W * 3 // 2, 128, np.uint8)
     luma = raw[:h * edit.W].reshape(h, edit.W)
     luma[:edit.H] = 30
     luma[edit.H:edit.H + 17, 880:1040] = 220  # 160 x 17 killfeed pixels in the middle of the strip
+    luma[edit.H + edit.FEED_H:] = 0
     luma[edit.H + edit.FEED_H:edit.H + edit.FEED_H + 17, 880:1040] = 255
     assert edit.with_callout(raw, 0, 1, False) is raw
     for vertical in (False, True):
@@ -117,11 +122,32 @@ def test_callout():
         ys, xs = np.nonzero(game > 125)
         kind, zoom = ("vertical", 1080 / 608) if vertical else ("landscape", 1)
         size = edit.CALLOUT_SIZE[kind] / zoom
-        assert abs(xs.mean() - edit.W / 2) < 2 and abs(ys.min() - edit.CALLOUT_TOP[kind] / zoom) < 2
+        assert abs(xs.mean() - edit.W / 2) < 2 if vertical else abs(xs.max() + 1 - edit.CALLOUT_RIGHT) < 3
+        assert abs(ys.min() - edit.CALLOUT_TOP[kind] / zoom) < 2
         assert abs(np.ptp(xs) + 1 - 160 * size) < 3 and abs(np.ptp(ys) + 1 - 17 * size) < 3
         assert np.array_equal(out[edit.H * edit.W:h * edit.W], raw[edit.H * edit.W:h * edit.W])  # the strips stay
         if vertical:
             assert xs.min() >= (edit.W - 608) // 2 and xs.max() < (edit.W + 608) // 2  # inside the vertical crop
+
+
+def test_hide_feed():
+    """Big kill messages replace CS2's killfeed: all of its rows go, while they are there, and nothing around them."""
+    found, = csdm.find_clips({"clutches": [], "kills": [kill(200, killer=MATE), kill(990, killer=MATE), kill(1000), kill(1050), kill(4000, killer=MATE)]}, ME)
+    shot = {"feed": csdm.feed(found)}
+    assert [round(b - a, 3) for a, b in shot["feed"]] == [csdm.FEED_LASTS, csdm.OWN_FEED_LASTS, csdm.OWN_FEED_LASTS]  # the two far away are never in the picture
+    at = csdm.seconds(found, 1000)
+    bottoms = [edit.feed_bottom(shot, at + d) for d in (-1, -0.1, 0.1, 1, 6, 9)]
+    assert bottoms == [0, 220, 254, 288, 254, 0] and edit.feed_bottom({}, 1) == 0
+    script = (f"import {{feedBottom}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};"
+              f"console.log(JSON.stringify({json.dumps([at + d for d in (-1, -0.1, 0.1, 1, 6, 9)])}.map(t => feedBottom({json.dumps(shot)}, t))))")
+    assert json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout) == bottoms
+    raw = np.full(edit.W * edit.H * 3 // 2, 90, np.uint8)
+    luma = raw[:edit.W * edit.H].reshape(edit.H, edit.W)
+    luma[184:216, 1090:1642] = luma[218:250, 1200:1642] = 20
+    assert edit.hide_feed(raw, 0) is raw and (edit.hide_feed(raw, 254) == 90).all()
+    luma[:170] = luma[260:] = np.arange(edit.W) % 200
+    changed = np.argwhere(edit.hide_feed(raw, 254)[:edit.W * edit.H].reshape(edit.H, edit.W) != luma)
+    assert changed[:, 0].min() >= 176 and changed[:, 0].max() < 254 and changed[:, 1].min() >= 1006 and changed[:, 1].max() < 1670
 
 
 def test_callout_replaces_killfeed():
@@ -130,6 +156,7 @@ def test_callout_replaces_killfeed():
     planes[0][226:258, edit.FEED_RIGHT - 400:edit.FEED_RIGHT] = 30  # a dark row with a red outline
     for y in (113, 128):
         planes[2][y, edit.FEED_RIGHT // 2 - 200:edit.FEED_RIGHT // 2] = 200
+    planes[2][113:129, [edit.FEED_RIGHT // 2 - 200, edit.FEED_RIGHT // 2 - 1]] = 200
     image = np.concatenate([p.ravel() for p in planes])
     preset, frames = edit.preset_without("velocity", ["zoom", "shake", "flash"]), edit.source_frames
     edit.source_frames = lambda shot, preset, first, last: (image for _ in range(last - first))
@@ -183,14 +210,16 @@ def test_killfeed():
         planes[0][top:top + 32, left:edit.FEED_RIGHT] = 30
         for y in (top // 2, top // 2 + 15):
             planes[2][y, left // 2:edit.FEED_RIGHT // 2] = outline
+        planes[2][top // 2:top // 2 + 16, [left // 2, edit.FEED_RIGHT // 2 - 1]] = outline
     plate(184, 300, 128)  # someone else's kill
     plate(226, 400, 160)  # mine, faint outline, sliding between two positions
     plate(262, 300, 200)  # mine
     planes[2][150:167, 400:] = 200  # red damage flash further down
     assert [bottom - top for top, bottom, _ in edit.find_kills(planes[2])] == [15, 15]
     before = planes[0].copy()
-    luma = edit.with_killfeed(np.concatenate([p.ravel() for p in planes]), [])[:edit.W * (edit.H + 2 * edit.FEED_H)]
-    luma = luma.reshape(-1, edit.W)
+    image = np.concatenate([p.ravel() for p in planes])
+    lumas = lambda frame: frame[:edit.W * (edit.H + 2 * edit.FEED_H)].reshape(-1, edit.W)
+    luma = lumas(edit.with_killfeed(image, [], True))
     strip, mask = luma[edit.H:edit.H + edit.FEED_H], luma[edit.H + edit.FEED_H:]
     for row, width in ((0, 400), (1, 300)):
         line = row * edit.FEED_STEP + 16
@@ -198,7 +227,44 @@ def test_killfeed():
         assert abs(np.flatnonzero(mask[line]).mean() - edit.W / 2) < 3  # centred
     assert mask[2 * edit.FEED_STEP:].max() == 0
     assert luma[240][:(edit.W + 608) // 2].min() == 90 and luma[240][1400] == 30  # gone from the vertical crop only
+    whole, small = lumas(edit.with_killfeed(image, [], False)), lumas(edit.for_preview(image, []))
+    assert (whole[:edit.H] == before).all() and (small[:edit.H] == before).all()  # landscape shows all of every row
+    # the small copy has the vertical crop's version beside the killfeed rows, in two parts
+    x0, x1, y0, y1 = edit.REACH
+    side = lambda top: np.concatenate([small[top:top + 168, :x1 - x0], small[top:top + y1 - y0 - 168, 1400:1400 + x1 - x0]])
+    assert (np.where(side(edit.H + edit.FEED_H) > 0, side(edit.H), small[y0:y1, x0:x1]) == luma[y0:y1, x0:x1]).all()
     assert (planes[0] == before).all()
+    whole = edit.find_kills(planes[2])
+    planes[2][[113, 128], 700:705] = 140  # the outline breaks off half way, over some backgrounds
+    assert edit.find_kills(planes[2]) == whole and whole[0][2] == (edit.FEED_RIGHT - 400) // 2
+    planes[2][113:129, (edit.FEED_RIGHT - 400) // 2] = 128  # only half of a row to be seen: none rather than a part
+    assert edit.find_kills(planes[2]) == whole[1:]
+    planes[2][:] = 128
+    plate(226, 400, 200)  # two of mine right below each other, with a soft line in between
+    plate(260, 400, 200)
+    planes[2][129, (edit.FEED_RIGHT - 400) // 2:edit.FEED_RIGHT // 2] = 149
+    assert len(edit.find_kills(planes[2])) == 2
+
+
+def test_hold():
+    """A clip held on its last kill plays on until the kill is shown, and then stands still."""
+    with tempfile.TemporaryDirectory() as tmp:
+        shot = {"clip": Path(tmp) / "c.mp4", "times": [0, 1, 1.5], "source": [0.5, 1.5, 1.75], "length": 3}
+        subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=1920x1080:120:d=3", *edit.ENCODE, str(shot["clip"])], check=True)
+        preset = edit.preset_without("velocity")
+        shown = shot["source"][-2] + moves.SHOWN
+        still = next(k for k in range(60, 90) if edit.remap(shot, preset, np.array([k / 60]))[0] >= shown) - 60
+        frames = list(edit.source_frames(shot, preset, 60, 90, shown))
+        assert len(frames) == 30 and 6 < still < 25
+        assert not np.array_equal(frames[0], frames[still]) and all(np.array_equal(f, frames[still]) for f in frames[still:])
+
+
+def test_corners():
+    """The preview reads the dark corners of MontCS's looks and of one's own, which the server writes as a number."""
+    script = (f"import {{corners}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};"
+              "console.log(JSON.stringify(['vignette=PI/7', 'vignette=0.448799', '', 0].map(corners)))")
+    got = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert np.allclose(got, [np.pi / 7, 0.448799, 0, 0])
 
 
 def test_effects():
@@ -561,6 +627,55 @@ def test_used_clips():
         assert [(c["used"], c["reused"]) for c in app.library()] == [(True, False), (False, False)]
 
 
+def test_library():
+    """What the library says: a clip's recordings as their files are, pictures of them, and how a video was made."""
+    import app
+    names = ("DATA", "OUT", "THUMBS", "MUSIC", "DEMOS", "library", "clip_file", "matches")
+    keep, port = {n: getattr(app, n) for n in names}, app.PORT
+    plan = PLANS["preview"][0]["shots"][:2]
+    clip = {"id": "d_200_520", "demo": "d", "start": 200, "end": 520, "kills": [392, 400], "map": "de_nuke", "date": "2026-12-10", "round": 3,
+            "weapons": ["AK-47"], "tags": [], "score": 1, "used": False, "reused": True, "clip": Path("d.mp4")}
+    with tempfile.TemporaryDirectory() as tmp:
+        app.DATA = Path(tmp)
+        app.OUT, app.THUMBS, app.MUSIC, app.DEMOS = (app.DATA / n for n in ("out", "thumbs", "music", "demos"))
+        for folder in (app.OUT, app.THUMBS, app.MUSIC, app.DEMOS, app.DATA / "clips"):
+            folder.mkdir()
+        app.clip_file = lambda c: app.DATA / "clips" / f"{c['id']}{'_' + c['cam'] if c.get('cam') else ''}.mp4"
+        app.library, app.matches, app.PORT = lambda: [clip], lambda: [], 5999
+        made = app.clip_file({**clip, "cam": "rifle"})
+        subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=4", "-c:v", "mpeg4", str(made)], check=True)
+        app.clip_file(clip).write_bytes(b"not a video")
+        shutil.copy(made, app.OUT / "v-vertical.mp4")
+        (app.MUSIC / "s.m4a").touch()
+        (app.MUSIC / "s.name").write_text("Song")
+        (app.MUSIC / "s.m4a.beats.json").write_text(json.dumps({"bpm": 120, "beats": [0, 1], "drop": 0}))
+        shots = [{**s, "emphasis": False} for s in plan]
+        best = {"line": {"shots": shots, "start": shots[0]["times"][0], "end": shots[-1]["times"][-1]}, "song": "s", "style": "velocity",
+                "preset": {"timing": "snap"}, "minimum": 61, "clips": [clip, clip]}
+        recipe = app.recipe(best, {"off": ["shake"]})
+        (app.OUT / "v.json").write_text(json.dumps({"clips": [clip["id"]], "song": "s", "made": recipe}))
+        client = app.app.test_client()
+        get = lambda path: client.get(f"{path}?t={app.TOKEN}", headers={"Host": "127.0.0.1:5999"})
+        try:
+            first, gun = get("/clips/d_200_520").json["recordings"]
+            assert first["angle"] is None and "could not read" in first["failed"] and "width" not in first
+            assert (gun["angle"], gun["shape"], gun["width"], gun["height"], gun["fps"], gun["seconds"]) == ("rifle", "whole", 320, 180, 30, 4)
+            assert get("/clips/other").status_code == 404
+            assert get(f"/thumb/clips/{made.name}").data[:2] == get("/thumb/out/v-vertical.mp4").data[:2] == b"\xff\xd8"
+            assert [get(f"/thumb/{p}").status_code for p in ("clips/none.mp4", "out/v.json", "music/s.m4a")] == [404] * 3
+            assert get(f"/files/clips/{made.name}").data == made.read_bytes()
+            found = get("/videos/v").json
+            assert found["made"] == recipe and found["files"][0]["width"] == 320
+            assert "made" not in get("/state").json["videos"][0]  # asked for every second
+            assert recipe["song"]["drop"] == plan[1]["times"][1] and recipe["off"] == ["shake"] and recipe["look"]["name"] == "Velocity"
+            assert [(s["at"], s["transition"], s["map"]) for s in recipe["shots"]] == [(0, None, "de_nuke"), (
+                plan[1]["times"][0] - plan[0]["times"][0], "white", "de_nuke")]
+        finally:
+            for n, was in keep.items():
+                setattr(app, n, was)
+            app.PORT = port
+
+
 def test_guncam():
     import guncam
     # the gun camera sits at the player's right shoulder and looks where they look
@@ -610,6 +725,52 @@ def test_to_record():
         assert not app.to_record([filmed])
 
 
+def test_more_clips():
+    """A video that has all its clips does not stop others from being recorded: all there are, or a new match's."""
+    import app
+    names = ("library", "choose", "matches", "songs", "submit", "clip_file", "prepare_previews", "prepare_cameras", "fetch_matches")
+    keep, recorder, running = {n: getattr(app, n) for n in names}, csdm.record, csdm.cs2_running
+    with tempfile.TemporaryDirectory() as tmp:
+        clip = lambda i, demo, used=False: {"id": i, "demo": demo, "used": used, "clip": Path(tmp) / f"{i}.mp4"}
+        there = [clip("video", "old"), clip("spare", "old"), clip("gone", "old"), clip("published", "old", True)]
+        asked, tasks = [], []
+
+        def record(demo, _player, group, _progress):
+            asked.extend(c["id"] for c in group)
+            for c in group:
+                if c["id"] != "gone":  # CS2 cannot play this one: it must not be tried for ever
+                    c["clip"].touch()
+
+        def fetch(_progress):
+            there.append(clip("new", "fetched"))
+            return "Added 1 new match."
+        app.library, app.matches = lambda: there, lambda: [{"id": d} for d in {c["demo"] for c in there}]
+        app.choose = lambda body: {"clips": [{**there[0], "camera": None}], "problem": ""}
+        app.clip_file, app.songs, app.fetch_matches = lambda c: c["clip"], lambda: ["song"], fetch
+        app.prepare_previews = app.prepare_cameras = lambda *a: None
+        app.submit = lambda kind, label, task, **extra: tasks.append(task) or "{}"
+        csdm.record, csdm.cs2_running = record, lambda: False
+        try:
+            client, app.PORT = app.app.test_client(), 5999
+
+            def start(**body):
+                asked.clear()
+                answer = client.post(f"/start?t={app.TOKEN}", json=body, headers={"Host": "127.0.0.1:5999"})
+                if answer.status_code == 200:
+                    tasks.pop()(lambda *a, **k: None)
+                return answer.status_code, sorted(asked)
+            there[0]["clip"].touch()
+            assert start() == (200, [])  # as before: the video has all it needs
+            assert start(fetch=True, more="new") == (200, ["new"])
+            assert start(more="all") == (200, ["gone", "spare"]) and start(more="all") == (200, ["gone"])  # tried again when asked again
+            assert start(more="everything")[0] == 400
+        finally:
+            for n, was in keep.items():
+                setattr(app, n, was)
+            csdm.record, csdm.cs2_running = recorder, running
+            app.broken.clear()
+
+
 def test_unprepared():
     """A recorded gun cam used in another way needs other small copies, unless it cannot be used."""
     import app
@@ -631,6 +792,50 @@ def test_unprepared():
         app.broken.clear()
         (Path(tmp) / "xface.mp4").unlink()
         assert app.footage(whole)[0].name == "xface.mp4"  # never first person in its place
+
+
+def test_prepare_again():
+    """Clips prepared by an older version get new small copies, and keep the old ones until those are there."""
+    import app
+    keep = app.PREVIEW, app.is_recorded, app.find_offers, edit.make_preview
+    with tempfile.TemporaryDirectory() as tmp:
+        app.PREVIEW, app.is_recorded, studied = Path(tmp), lambda c: True, []
+        app.find_offers = lambda demo, clips, progress: studied.extend(c["id"] for c in clips)
+        edit.make_preview = lambda clip, out: Path(f"{out}.mp4").write_text("new")
+        try:
+            for i, version in (("old", moves.VERSION - 1), ("now", moves.VERSION)):
+                (Path(tmp) / f"{i}.json").write_text(json.dumps({"version": version}))
+                for name in (i, f"{i}-rifle"):
+                    (Path(tmp) / f"{name}.mp4").write_text("old")
+            app.prepare_previews([{"id": i, "demo": "d", "used": False, "clip": None} for i in ("old", "now")], lambda *a, **k: None)
+            assert studied == ["old"] and {f.stem: f.read_text() for f in Path(tmp).glob("*.mp4")} == {"old": "new", "now": "old", "now-rifle": "old"}
+        finally:
+            app.PREVIEW, app.is_recorded, app.find_offers, edit.make_preview = keep
+
+
+def test_restart_while_preparing():
+    """Closing the app stops preparing clips after the one it is at, and an engine started meanwhile waits for that."""
+    import app
+    keep, data = (app.PREVIEW, app.is_recorded, app.find_offers, edit.make_preview), csdm.DATA
+    with tempfile.TemporaryDirectory() as tmp:
+        app.PREVIEW, app.is_recorded, csdm.DATA, made, studied = Path(tmp), lambda c: True, Path(tmp), [], []
+        app.find_offers = lambda demo, clips, progress: studied.append(demo)
+        edit.make_preview = lambda clip, out: (made.append(clip), app.stopping.set())
+        try:
+            app.prepare_previews([{"id": str(i), "demo": "d", "used": False, "clip": i} for i in range(3)], lambda *a, **k: None)
+            assert made == [0] and not studied
+            before = csdm.lock_data()
+            try:
+                csdm.lock_data(wait=0)
+                raise AssertionError("two engines at once")
+            except SystemExit:
+                pass
+            threading.Timer(0.5, before.close).start()
+            csdm.lock_data(wait=10).close()
+        finally:
+            app.stopping.clear()
+            app.PREVIEW, app.is_recorded, app.find_offers, edit.make_preview = keep
+            csdm.DATA = data
 
 
 def test_inject():

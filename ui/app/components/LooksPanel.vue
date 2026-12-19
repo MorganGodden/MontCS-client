@@ -9,13 +9,15 @@ const looks = useLooks()
 const editing = ref<string | null>(null)
 const focus = ref<string | null>(null)
 const look = computed(() => editing.value ? looks.mine.value[editing.value] : undefined)
+const typed = ref('')  // the name as typed, which may not be one the look can have (yet)
+watch(() => look.value?.name, name => { typed.value = name ?? '' })
 const nameSays = ref('')  // why the name typed cannot be kept
 watch(editing, () => { nameSays.value = '' })
 /** Says as it is typed whether a name can be kept: not empty, not MontCS's, not another look's. */
-const checkName = (e: Event) => { nameSays.value = looks.nameSays((e.target as HTMLInputElement).value, editing.value) }
+const checkName = () => { nameSays.value = looks.nameSays(typed.value, editing.value) }
 /** A new name, kept once it can be. */
-function rename(e: Event) {
-  const name = (e.target as HTMLInputElement).value.trim().replace(/\s+/g, ' ')
+function rename() {
+  const name = typed.value.trim().replace(/\s+/g, ' ')
   nameSays.value = looks.nameSays(name, editing.value)
   if (!nameSays.value) change({ ...look.value, name })
 }
@@ -84,13 +86,13 @@ const figure = computed(() => {
             <span v-if="id === looks.defaultId.value" class="rounded-[2px] border border-(--color-outline) px-1.5 font-mono text-[10px] leading-4 font-medium tracking-[.1em] text-muted">DEFAULT</span>
           </div>
           <p class="mt-1 text-[13px] leading-snug text-muted">{{ summary(l) }}</p>
-          <div class="mt-1 flex flex-wrap gap-x-4">
-            <UButton v-if="id !== lookId()" class="h-7 text-[13px] text-muted hover:text-highlighted" @click="use(id)">Use in this video</UButton>
-            <UButton v-if="id !== looks.defaultId.value" class="h-7 text-[13px] text-muted hover:text-highlighted" @click="makeDefault(id)">Make default</UButton>
-            <UButton v-if="own" class="h-7 text-[13px] text-muted hover:text-highlighted" :aria-label="`Edit ${l.name}`" @click="edit(id)">Edit</UButton>
-            <UButton class="h-7 text-[13px] text-muted hover:text-highlighted" :aria-label="`Duplicate ${l.name}`" @click="duplicate(id)">Duplicate</UButton>
-            <UButton v-if="own" class="h-7 text-[13px] text-muted hover:text-highlighted" :aria-label="`Copy to share: ${l.name}`" @click="share(id)">Copy to share</UButton>
-            <UButton v-if="own" class="h-7 text-[13px] text-error hover:text-highlighted" :aria-label="`Delete ${l.name}`" @click="remove(id)">Delete</UButton>
+          <div class="mt-2.5 flex flex-wrap gap-2">
+            <UButton v-if="id !== lookId()" class="h-7 text-[13px]" @click="use(id)">Use in this video</UButton>
+            <UButton v-if="id !== looks.defaultId.value" class="h-7 text-[13px]" @click="makeDefault(id)">Make default</UButton>
+            <UButton v-if="own" class="h-7 text-[13px]" :aria-label="`Edit ${l.name}`" @click="edit(id)">Edit</UButton>
+            <UButton class="h-7 text-[13px]" :aria-label="`Duplicate ${l.name}`" @click="duplicate(id)">Duplicate</UButton>
+            <UButton v-if="own" class="h-7 text-[13px]" :aria-label="`Copy to share: ${l.name}`" @click="share(id)">Copy to share</UButton>
+            <UButton v-if="own" class="h-7 text-[13px] text-error" :aria-label="`Delete ${l.name}`" @click="remove(id)">Delete</UButton>
           </div>
         </div>
       </li>
@@ -99,7 +101,7 @@ const figure = computed(() => {
       <UButton variant="outline" class="h-10 px-4 text-highlighted ring-(--color-outline)" @click="duplicate(lookId())">New look</UButton>
       <span class="text-[13px] text-muted">A copy of the look this video uses, to change.</span>
     </div>
-    <UButton v-if="!sharing" class="mt-2 h-7 text-[13px] text-muted hover:text-highlighted" @click="sharing = true">Add a look someone shared</UButton>
+    <UButton v-if="!sharing" class="mt-3 h-7 text-[13px]" @click="sharing = true">Add a look someone shared</UButton>
     <form v-else class="mt-4 grid gap-2" @submit.prevent="addShared">
       <label for="shared-look" class="text-[13px] text-muted">Paste the look someone shared with you</label>
       <textarea
@@ -107,19 +109,19 @@ const figure = computed(() => {
         class="w-full resize-y rounded-[4px] border border-accented bg-default p-2 font-mono text-xs text-highlighted outline-none focus-visible:border-primary"
       />
       <p id="shared-look-says" role="alert" class="text-[13px] text-error empty:hidden">{{ sharedSays }}</p>
-      <div class="flex items-center gap-4">
+      <div class="flex items-center gap-3">
         <UButton type="submit" variant="outline" class="h-10 px-4 text-highlighted ring-(--color-outline)" :disabled="!code.trim()">Add look</UButton>
-        <UButton class="text-[13px] text-muted hover:text-highlighted" @click="sharing = false; code = ''; sharedSays = ''">Cancel</UButton>
+        <UButton class="h-10 px-4" @click="sharing = false; code = ''; sharedSays = ''">Cancel</UButton>
       </div>
     </form>
     <p class="mt-3.5 text-[13px] text-dimmed">Velocity and Cinematic are MontCS's own: they can't be renamed, changed or deleted. Duplicate one to make it yours. Your looks are kept with your clips and videos.</p>
   </div>
 
   <div v-else>
-    <UButton class="-mt-1 h-6 text-[13px] text-muted hover:text-highlighted" @click="editing = null">← All looks</UButton>
+    <BackButton class="mb-3" @click="editing = null">Back to all looks</BackButton>
     <label for="look-name" class="sr-only">Name of this look</label>
     <input
-      id="look-name" :value="look.name" autocomplete="off" spellcheck="false" maxlength="40"
+      id="look-name" v-model="typed" autocomplete="off" spellcheck="false" maxlength="40"
       class="mt-1 block h-10 w-full border-0 border-b border-primary bg-transparent px-0.5 font-serif text-[26px] text-highlighted outline-none"
       :aria-invalid="Boolean(nameSays)" aria-describedby="look-name-says" @input="checkName" @change="rename"
     >
@@ -132,10 +134,10 @@ const figure = computed(() => {
     <div class="mt-3">
       <LookEditor :look="look" :focus="focus" @change="change" @focus="focus = $event" />
     </div>
-    <div class="mt-4 flex items-center gap-5 border-t border-default pt-4">
+    <div class="mt-4 flex items-center gap-3 border-t border-default pt-4">
       <UButton variant="outline" class="h-10 px-4 text-highlighted ring-(--color-outline)" @click="editing = null">Done</UButton>
-      <UButton class="text-[13px] text-muted hover:text-highlighted" @click="duplicate(editing!)">Duplicate</UButton>
-      <UButton class="ms-auto text-[13px] text-error hover:text-highlighted" @click="remove(editing!)">Delete this look</UButton>
+      <UButton class="h-10 px-4" @click="duplicate(editing!)">Duplicate</UButton>
+      <UButton class="ms-auto h-10 px-4 text-error" @click="remove(editing!)">Delete this look</UButton>
     </div>
   </div>
 </template>
