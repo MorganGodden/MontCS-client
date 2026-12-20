@@ -14,6 +14,8 @@ import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
+import game
+
 FROZEN = getattr(sys, "frozen", False)  # the PyInstaller build the app ships
 ROOT = Path(sys.executable).parent if FROZEN else Path(__file__).parent  # where vendor/ is
 DATA = Path(os.environ.get("MONTCS_DATA") or ROOT / "data")  # the shell passes the user's app data folder
@@ -27,7 +29,8 @@ BACKUP = DATA / "cfg-backup"
 CSDM_SETTINGS = Path.home() / ".config/csdm/settings.json"
 HIDDEN = DATA / "steam-invisible"  # there while we keep the player invisible to friends during a recording
 HEADLESS = DATA / "headless.sh"  # what csdm starts CS2 through: adds the camera moves, runs it off screen in gamescope
-CAMERAS = DATA / "cam-actions.json"  # camera moves for the next recording, until the launcher adds them
+CAMERAS = DATA / "cam-actions.json"  # camera moves and game settings for the next recording, until the launcher adds them
+GAME = DATA / "game.json"  # how CS2 should look while it records (game.CHOICES), as the setup window sets it
 TICK = 64
 FPS = 120
 SILENT = "CS2-montage-silent"
@@ -234,6 +237,26 @@ def write_launcher(size=(1920, 1080)):
     return True
 
 
+def use_max_graphics():
+    """CS2's highest video settings for the next recording. Only after backup_settings(): that is what undoes it."""
+    path = cfg_dir() / "cs2_video.txt"
+    if not path.exists():
+        raise Blocked("CS2 has no video settings on this PC yet. Start CS2 once, then record again.")
+    text = path.read_text()
+    for name, value in game.MAX.items():
+        text = re.sub(rf'("setting\.{name}"\s+)"[^"]*"', rf'\g<1>"{value}"', text)
+    path.write_text(text)
+
+
+def antialiased(settings):
+    """Whether CS2 uses MSAA in a recording with these settings."""
+    if settings["graphics"] == "max":
+        return game.MAX["msaa_samples"] > 0
+    path = cfg_dir() / "cs2_video.txt"
+    found = re.search(r'"setting\.msaa_samples"\s+"(\d+)"', path.read_text()) if path.exists() else None
+    return bool(found and int(found[1]))
+
+
 def backup_settings():
     tmp = BACKUP.with_suffix(".tmp")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -369,6 +392,17 @@ def clip_path(demo, player, shot):
     return DATA / f"clips/{demo}_{player}_{shot['start']}_{shot['end']}{cam}.mp4"
 
 
+def game_settings():
+    """How new recordings should look."""
+    return game.DEFAULT | (json.loads(GAME.read_text()) if GAME.exists() else {})
+
+
+def recorded_with(path):
+    """The game settings a recording was made with, kept beside it. Those from before there were any have none."""
+    note = path.with_suffix(".json")
+    return game.DEFAULT | (json.loads(note.read_text()) if note.exists() else {})
+
+
 def batches(shots, budget_seconds):
     """Split shots so each game launch fits its raw frames on disk."""
     out, used = [], budget_seconds + 1
@@ -382,9 +416,11 @@ def batches(shots, budget_seconds):
     return out
 
 
-def record(demo, player, shots, progress=lambda text, **_: None):
-    """Record the shots that are not cached yet. CS2 opens, plays the demo and closes."""
-    todo = [s for s in shots if not clip_path(demo, player, s).exists()]
+def record(demo, player, shots, progress=lambda text, **_: None, again=False):
+    """Record the shots that are not cached yet, or again: all of them, and an old recording stays until its new one is
+    there. CS2 opens, plays the demo and closes."""
+    settings = game_settings()
+    todo = [s for s in shots if again or not clip_path(demo, player, s).exists()]
     if not todo:
         return
     budget = min(80, shutil.disk_usage(game_dir()).free / 1e9 / GB_PER_SECOND - 10)
@@ -393,13 +429,18 @@ def record(demo, player, shots, progress=lambda text, **_: None):
         raise Blocked(f"Not enough free space on the games drive: {longest + 10:.0f} GB needed to record")
     cams = [s for s in todo if s.get("cam")]
     tracks = {}
+    located = todo if game.needs_positions(settings) else cams
+    if located:
+        progress("Working out the camera moves" if cams else "Working out where everyone is", expect=15)
+    where = {id(s): states for s, states in zip(located, positions(demo, located))} if located else {}
     if cams:
         import guncam
-        progress("Working out the camera moves", expect=15)
-        for s, states in zip(cams, positions(demo, cams)):
+        for s in cams:
             # stops a tick early: on the end tick csdm already moves on to the next sequence
-            tracks[id(s)] = guncam.actions(guncam.track(states.get(player, {}), s["start"], s["end"] - 1, s["cam"]), s["cam"])
+            tracks[id(s)] = guncam.actions(guncam.track(where[id(s)].get(player, {}), s["start"], s["end"] - 1, s["cam"]), s["cam"])
         cams = [s for s in cams if tracks[id(s)]]  # without moves CS2 would film something else
+    for s in todo:
+        tracks[id(s)] = tracks.get(id(s), []) + game.actions(settings, s, where.get(id(s), {}), player)
     # free cameras need another frame rate, so another game launch
     groups = [(g, FPS, (1920, 1080)) for g in batches([s for s in todo if not s.get("cam")], budget)]
     if cams:  # raw frames grow with the picture, so fewer seconds fit on the drive at once
@@ -410,13 +451,13 @@ def record(demo, player, shots, progress=lambda text, **_: None):
         # a free camera's recording is rewritten once more afterwards (guncam.steady): about 1.5 s per second
         progress(f"Recording {len(group)} {'clip' if len(group) == 1 else 'clips'} in CS2",
                  expect=25 + sum((5 + 1.5 * bool(s.get("cam"))) * (s["end"] - s["start"]) for s in group) / TICK)
-        _record_batch(demo, player, group, tracks, fps, size)
+        _record_batch(demo, player, group, tracks, fps, size, settings)
 
 
-def _record_batch(demo, player, shots, tracks=None, fps=FPS, size=(1920, 1080)):
-    """tracks: {id(shot): csdm actions} for the shots filmed by a free camera instead of the player's eyes."""
+def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), settings=game.DEFAULT):
+    """tracks: {id(shot): csdm actions}, a free camera's moves and what the game settings need. settings: the same ones."""
     global recording
-    planned = {n: tracks[id(s)] for n, s in enumerate(shots, 1) if id(s) in (tracks or {})}
+    planned = {n: tracks[id(s)] for n, s in enumerate(shots, 1) if tracks.get(id(s))}
     if not restore_settings():  # also refuses here: csdm force-closes a running game
         raise Blocked("CS2 is running. Close it first, recording would force-close your game.")
     out = DATA / "clips/tmp"
@@ -431,7 +472,8 @@ def _record_batch(demo, player, shots, tracks=None, fps=FPS, size=(1920, 1080)):
             "audioBitrate": 256, "constantRateFactor": 14, "customLocationEnabled": True,
             "customExecutableLocation": shutil.which(FFMPEG), "videoContainer": "mp4",
             "videoCodec": "h264_nvenc", "audioCodec": "aac", "inputParameters": "",
-            "outputParameters": "-preset p4 -tune hq -rc vbr -cq 17 -b:v 0 -vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p "
+            "outputParameters": "-preset p4 -tune hq -rc vbr -cq 17 -b:v 0 "
+                                f'-vf "{game.filters(settings, antialiased(settings), size)}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" '
                                 "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv"},
         # csdm strips # and // from this file, so no player names or original file names in here.
         "sequences": [{
@@ -449,9 +491,11 @@ def _record_batch(demo, player, shots, tracks=None, fps=FPS, size=(1920, 1080)):
     backup_settings()
     recording = True  # the CS2 this opens is not the player's: closing it asks nothing (Cs2Watch)
     try:
+        if settings["graphics"] == "max":
+            use_max_graphics()
         CAMERAS.unlink(missing_ok=True)
         if not write_launcher(size) and planned:  # restore_settings undoes the launcher
-            raise Blocked("Free-camera shots need Steam's Linux runtime (SteamLinuxRuntime_sniper)")
+            raise Blocked("The gun cam and these game settings need Steam's Linux runtime (SteamLinuxRuntime_sniper)")
         if planned:
             CAMERAS.write_text(json.dumps({"actions_file": f"{config['demoPath']}.json", "sequences": planned}))
         hide_from_friends()
@@ -459,8 +503,8 @@ def _record_batch(demo, player, shots, tracks=None, fps=FPS, size=(1920, 1080)):
         if sink.returncode == 0 and convars.exists():  # the backup undoes this
             convars.write_text(re.sub(r'("sound_device_override[^"]*"\s+)"[^"]*"', rf'\1"{SILENT}"', convars.read_text()))
         run_csdm("video", "--config-file", str(config_file))
-        if planned and CAMERAS.exists():  # inject() removes it once the moves are in: this is not the gun cam
-            raise RuntimeError(f"The gun cam's moves did not reach CS2. The reason is in {DATA / 'inject.log'}")
+        if planned and CAMERAS.exists():  # inject() removes it once they are in: this is not what was asked for
+            raise RuntimeError(f"The camera moves and game settings did not reach CS2. The reason is in {DATA / 'inject.log'}")
         for n, s in enumerate(shots, 1):
             # by number: a first-person and a camera recording of the same ticks only differ there
             found = next(out.glob(f"*/sequence-{n}-tick-{s['start']}-to-{s['end']}.mp4"), None)
@@ -468,7 +512,9 @@ def _record_batch(demo, player, shots, tracks=None, fps=FPS, size=(1920, 1080)):
                 import guncam
                 guncam.steady(found, size=size)
             if found:
-                found.replace(clip_path(demo, player, s))
+                path = clip_path(demo, player, s)
+                found.replace(path)
+                path.with_suffix(".json").write_text(json.dumps(settings))
     finally:
         recording = False
         CAMERAS.unlink(missing_ok=True)
@@ -477,7 +523,7 @@ def _record_batch(demo, player, shots, tracks=None, fps=FPS, size=(1920, 1080)):
 
 
 def inject():
-    """Run by HEADLESS between csdm writing its actions file and CS2 starting: add the camera moves to it."""
+    """Run by HEADLESS between csdm writing its actions file and CS2 starting: add the camera moves and game settings to it."""
     if not CAMERAS.exists():
         return
     import guncam

@@ -859,7 +859,7 @@ def test_prepare_again():
                 (Path(tmp) / f"{i}.json").write_text(json.dumps({"version": version}))
                 for name in (i, f"{i}-rifle"):
                     (Path(tmp) / f"{name}.mp4").write_text("old")
-            app.prepare_previews([{"id": i, "demo": "d", "used": False, "clip": None} for i in ("old", "now")], lambda *a, **k: None)
+            app.prepare_previews([{"id": i, "demo": "d", "used": False, "clip": Path(tmp) / "none.mp4"} for i in ("old", "now")], lambda *a, **k: None)
             assert studied == ["old"] and {f.stem: f.read_text() for f in Path(tmp).glob("*.mp4")} == {"old": "new", "now": "old", "now-rifle": "old"}
         finally:
             app.PREVIEW, app.is_recorded, app.find_offers, edit.make_preview = keep
@@ -874,8 +874,8 @@ def test_restart_while_preparing():
         app.find_offers = lambda demo, clips, progress: studied.append(demo)
         edit.make_preview = lambda clip, out: (made.append(clip), app.stopping.set())
         try:
-            app.prepare_previews([{"id": str(i), "demo": "d", "used": False, "clip": i} for i in range(3)], lambda *a, **k: None)
-            assert made == [0] and not studied
+            app.prepare_previews([{"id": str(i), "demo": "d", "used": False, "clip": Path(str(i))} for i in range(3)], lambda *a, **k: None)
+            assert made == [Path("0")] and not studied
             before = csdm.lock_data()
             try:
                 csdm.lock_data(wait=0)
@@ -905,6 +905,124 @@ def test_inject():
         csdm.inject()
         assert not csdm.CAMERAS.exists() and json.loads(actions.read_text())[0]["actions"][0]["cmd"] == "x"
         csdm.CAMERAS = keep
+
+
+def test_game_settings():
+    """What the settings tell CS2, and which recordings they make outdated."""
+    import game
+    shot = {"start": 200, "end": 400, "kills": [300], "victims": ["v"]}
+    at = lambda x, scoping=0: {"x": x, "y": 0, "z": 0, "is scoping": scoping}
+    states = {"me": {t: at(0, 250 <= t < 260) for t in range(200, 401)}, "v": {300: at(1000)}}
+    asked = lambda cam=None, **own: [(a["cmd"], a["tick"]) for a in game.actions(game.DEFAULT | own, {**shot, "cam": cam}, states, "me")]
+    assert asked() == []  # nothing to add: the recording is as it always was
+    # everyone killed stays sharp, and the gun cam's gun does too
+    strong = dict(c.split() for c, _ in asked(dof="strong"))
+    assert float(strong["r_dof_override_far_crisp"]) > 1000 and strong["r_dof_override_near_crisp"] == "60"
+    assert ("r_dof_override_near_crisp 0", 136) in asked("rifle", dof="strong")
+    # a scope zooms as ever, and the view is CS2's own again at the end
+    assert asked(gun="further") == [("fov_cs_debug 105", 136), ("fov_cs_debug 0", 250), ("fov_cs_debug 105", 260), ("fov_cs_debug 0", 400)]
+    assert asked("rifle", gun="further") == asked("rifle", gun="hidden") == []
+    assert game.outdated(game.DEFAULT, game.DEFAULT | {"gun": "hidden"}) and not game.outdated(game.DEFAULT, game.DEFAULT | {"gun": "hidden"}, "rifle")
+    for wrong in ({}, game.DEFAULT | {"dof": "much"}, game.DEFAULT | {"glow": 1}, game.DEFAULT | {"more": 1}, None, game.DEFAULT | {"gun": []}):
+        try:
+            game.check(wrong)
+            raise AssertionError(wrong)
+        except ValueError:
+            pass
+    # things are where the wider view has them: half as far from the middle in a view of twice the width
+    me = {"x": 0, "y": 0, "z": 0, "yaw": 90, "pitch": 0, "is ducking": 0}
+    x, _, tall = moves.on_screen(me, {"x": 100, "y": 720, "z": 28}, focal=moves.FOCAL / 2)
+    assert np.allclose([x, tall], [1010, 36])
+
+
+def test_max_graphics():
+    """Only CS2's quality settings change, and only those it has."""
+    import game
+    with tempfile.TemporaryDirectory() as tmp:
+        keep, csdm.cfg_dir = csdm.cfg_dir, lambda: Path(tmp)
+        try:
+            (Path(tmp) / "cs2_video.txt").write_text('"setting.defaultres"\t\t"1920"\n"setting.shaderquality"\t\t"0"\n"setting.videocfg_hdr_detail" "3"\n')
+            csdm.use_max_graphics()
+            assert csdm.antialiased(game.DEFAULT | {"graphics": "max"}) and not csdm.antialiased(game.DEFAULT)
+            assert (Path(tmp) / "cs2_video.txt").read_text() == '"setting.defaultres"\t\t"1920"\n"setting.shaderquality"\t\t"1"\n"setting.videocfg_hdr_detail" "-1"\n'
+        finally:
+            csdm.cfg_dir = keep
+
+
+def test_recording_filters():
+    """CS2's swapped colours are put right, and a glow spreads what is bright without touching what is dark."""
+    import game
+    w, h = 320, 180
+    picture = np.zeros((h, w, 3), np.uint8)
+    picture[:] = 20, 40, 60
+    picture[80:100, 150:170] = 255, 240, 200
+    def through(**own):
+        chain = game.filters(game.DEFAULT | own, own.get("graphics") == "max", (w, h))
+        out = subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "-", "-vf",
+                              f"{chain}format=rgb24", "-f", "rawvideo", "-"], input=picture.tobytes(), capture_output=True, check=True).stdout
+        return np.frombuffer(out, np.uint8).reshape(h, w, 3).astype(int)
+    assert game.filters(game.DEFAULT, False, (w, h)) == ""
+    assert (through(graphics="max") == picture[:, :, ::-1]).all()
+    glow = through(glow=True)
+    assert glow[90, 172].sum() > picture[90, 172].sum() + 30 and np.abs(glow[5, 5] - picture[5, 5]).max() <= 2
+
+
+def test_record_again():
+    """Recordings made with other settings are outdated. Recording them again keeps the old one until the new one is there."""
+    import app
+    import game
+    names = ("library", "clip_file", "submit", "prepare_previews", "PREVIEW")
+    keep, recorder, running, was, port = {n: getattr(app, n) for n in names}, csdm.record, csdm.cs2_running, csdm.GAME, app.PORT
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        app.clip_file = lambda c: tmp / f"{c['id']}{c.get('cam') or ''}.mp4"
+        there = [{"id": i, "demo": "d", "clip": tmp / f"{i}.mp4", "used": False} for i in ("good", "gone", "none")]
+        tasks, asked = [], []
+        app.library, app.prepare_previews, app.PREVIEW = lambda: there, lambda *a: None, tmp / "preview"
+        app.submit = lambda kind, label, task, **extra: tasks.append(task) or "{}"
+        csdm.GAME, csdm.cs2_running, app.PORT = tmp / "game.json", lambda: False, 5999
+        for name in ("good", "goodrifle", "gone"):  # from before there were any settings
+            (tmp / f"{name}.mp4").write_text("old")
+            os.utime(tmp / f"{name}.mp4", (1000, 1000))
+
+        def record(_demo, _player, group, _progress, again=False):
+            for s in group:
+                asked.append((s["id"], s["cam"], again))
+                if s["id"] != "gone":  # CS2 cannot play this one any more
+                    app.clip_file(s).write_text("new")
+                    app.clip_file(s).with_suffix(".json").write_text(json.dumps(csdm.game_settings()))
+        csdm.record = record
+        post = lambda path, body: app.app.test_client().post(f"{path}?t={app.TOKEN}", json=body, headers={"Host": "127.0.0.1:5999"}).status_code
+        try:
+            assert [app.outdated(c) for c in there] == [[], [], []] and post("/again", {"ids": ["good"]}) == 400
+            assert post("/game", {"graphics": "max"}) == 400 and post("/game", game.DEFAULT | {"gun": "hidden"}) == 200
+            assert [app.outdated(c) for c in there] == [[None], [None], []]  # the gun cam does not show that
+            assert post("/game", game.DEFAULT | {"graphics": "max"}) == 200
+            assert [app.outdated(c) for c in there] == [[None, "rifle"], [None], []]
+            # the timeline marks what a clip shows there: not a gun cam it does not use, nor one still to be recorded
+            planned = lambda clip, shape=None, angle="rifle": {**clip, "camera": shape and {"shape": shape, "angle": angle}}
+            assert [app.looks_old(planned(c)) for c in there] == [True, True, False]
+            assert app.looks_old(planned(there[0], "whole")) and not app.looks_old(planned(there[0], "whole", "face"))
+            assert post("/game", game.DEFAULT | {"gun": "hidden"}) == 200  # first person only
+            assert app.looks_old(planned(there[0], "switch")) and not app.looks_old(planned(there[0], "whole"))
+            assert post("/game", game.DEFAULT | {"graphics": "max"}) == 200
+            assert post("/again", {"ids": ["good", "gone", "none"]}) == 200
+            try:
+                tasks.pop()(lambda *a, **k: None)
+                raise AssertionError("one could not be recorded, and nothing said so")
+            except RuntimeError as error:
+                assert "1 clip again" in str(error)
+            assert asked == [("good", None, True), ("good", "rifle", True), ("gone", None, True)]
+            assert [app.outdated(c) for c in there] == [[], [None], []] and (tmp / "gone.mp4").read_text() == "old"
+            # what was made from the old recording is made again
+            (tmp / "small.mp4").touch()
+            assert app.fresh(tmp / "small.mp4", tmp / "good.mp4", tmp / "not there.mp4")
+            os.utime(tmp / "small.mp4", (1000, 1000))
+            assert not app.fresh(tmp / "small.mp4", tmp / "good.mp4")
+        finally:
+            for n, value in keep.items():
+                setattr(app, n, value)
+            csdm.record, csdm.cs2_running, csdm.GAME, app.PORT = recorder, running, was, port
 
 
 if __name__ == "__main__":

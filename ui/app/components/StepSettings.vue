@@ -33,7 +33,7 @@ const quit = () => act(async () => {
   </div>
   <div v-if="now" class="mb-6 grid gap-1.5 border-b border-default pb-6">
     <span id="defaults-label" class="text-sm font-medium text-highlighted">Your defaults</span>
-    <span class="text-sm text-muted">The look, the speed, the effects, the transitions and the gun cam every video starts with, and which clips are captured.</span>
+    <span class="text-sm text-muted">The look, the speed, the effects, the transitions, the gun cam and the formats every video is made with, how CS2 looks while it records, and which clips are captured.</span>
     <UButton variant="outline" class="mt-1.5 h-10 justify-self-start px-4 text-highlighted ring-(--color-outline)" aria-describedby="defaults-label" @click="act(() => invoke('setup'))">Set them up again</UButton>
   </div>
   <div v-if="now" class="space-y-6">

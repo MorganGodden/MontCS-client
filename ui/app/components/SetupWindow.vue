@@ -2,7 +2,7 @@
 // The setup window (DESIGN.md, The setup window): the whole page of the medium window the shell opens once this PC is
 // signed in, until the person finishes or closes it, and again from Settings. One step after another, none skipped: the
 // look for every video (one of MontCS's, or their own), then the speed, the effects, the transitions made from clips and
-// the gun cam on the drop, on top of any look, and last which clips are recorded at all. Effects and transitions show all their examples at once. An example only
+// the gun cam on the drop, on top of any look, then how CS2 looks while it records, which clips are recorded at all, and last the formats, on Finish. Effects and transitions show all their examples at once. An example only
 // changes when something is picked, never from pointing or scrolling. Nothing is kept until "Open MontCS".
 import { invoke } from '@tauri-apps/api/core'
 import type { Look } from '~/utils/looks'
@@ -11,8 +11,8 @@ const { state, api } = useMontage()
 const looks = useLooks()
 useHead({ title: 'Set up MontCS' })
 
-type Step = 'look' | 'speed' | 'effects' | 'transitions' | 'guncam' | 'clips' | 'done'
-const NAMES: Record<Step, string> = { look: 'Look', speed: 'Speed', effects: 'Effects', transitions: 'Transitions', guncam: 'Gun cam', clips: 'Clips', done: 'Finish' }
+type Step = 'look' | 'speed' | 'effects' | 'transitions' | 'guncam' | 'game' | 'clips' | 'done'
+const NAMES: Record<Step, string> = { look: 'Look', speed: 'Speed', effects: 'Effects', transitions: 'Transitions', guncam: 'Gun cam', game: 'Game', clips: 'Clips', done: 'Finish' }
 const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
@@ -23,8 +23,10 @@ const own = ref<Look | null>(null)  // the look of their own being made
 let ownId: string | null = null  // when it is one they made before
 const speed = ref('auto')  // auto (the look's own), a timing, or none
 const off = ref<string[]>([])  // effects and transitions switched off
-let formats = ['vertical']
+const formats = ref(['vertical'])
 const capture = ref<Capture>({})  // by kind of clip; the engine keeps it
+const game = ref<Game>({ graphics: 'mine', gun: 'mine', dof: 'off', glow: false })  // how CS2 looks; the engine keeps it
+const shownGame = ref<[string, string] | null>(null)  // the example of the choice touched last, and what it shows
 const focus = ref<string | null>(null)  // the look editor's setting whose example plays
 const progress = ref<number | null>(null)
 const failed = ref('')
@@ -34,6 +36,7 @@ onMounted(async () => {
     setEngine(await invoke('engine'))
     state.value = await api('/state')
     capture.value = { ...state.value.capture }
+    game.value = { ...state.value.game }
     await loadLooks()
   } catch (e: any) { failed.value = e.message ?? String(e) }
   // from the defaults as they are: a second time from Settings starts where the first left off
@@ -43,13 +46,13 @@ onMounted(async () => {
   const kept = JSON.parse(localStorage.getItem('look') || '{}')
   off.value = (kept.off ?? []).filter((x: string) => x !== 'speed')
   speed.value = kept.off?.includes('speed') ? 'none' : kept.timing ?? 'auto'
-  formats = kept.formats ?? formats
+  formats.value = kept.formats ?? formats.value
 })
 
 const ready = computed(() => Boolean(state.value?.looks && state.value?.timings))
 const isOwn = computed(() => pick.value === 'own')
 const look = computed<Look | undefined>(() => isOwn.value ? own.value ?? undefined : looks.builtIn.value[pick.value])
-const steps: Step[] = ['look', 'speed', 'effects', 'transitions', 'guncam', 'clips', 'done']
+const steps: Step[] = ['look', 'speed', 'effects', 'transitions', 'guncam', 'game', 'clips', 'done']
 const index = computed(() => steps.indexOf(at.value))
 const go = (step: Step) => { at.value = step; focus.value = null; progress.value = null; reached.value = Math.max(reached.value, index.value) }
 const next = computed(() => steps[index.value + 1])
@@ -141,6 +144,13 @@ const captures = computed(() => {  // the word on Finish, and what follows it
   return { word, rest: of + (!hs ? '' : hs === n ? ', headshots only' : `, ${NUM[hs]} of them headshots only`) }
 })
 
+// --- Game: how CS2 looks while it records
+const gameSays = computed(() => {  // the word on Finish, and what follows it
+  const g = game.value, gun = { mine: '', further: 'the gun further away', furthest: 'the gun furthest away', hidden: 'no gun' }[g.gun]
+  const extras = [gun, g.dof !== 'off' && `${g.dof} depth of field`, g.glow && 'glow'].filter(Boolean) as string[]
+  return { word: g.graphics === 'max' ? 'max graphics' : 'your own graphics', rest: extras.length ? ` with ${extras.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : '' }
+})
+
 // --- The example beside a step, and its one-line caption
 const figure = computed(() => {
   const l = look.value
@@ -155,12 +165,15 @@ const figure = computed(() => {
     case 'speed': return { name: `speed-${timing.value}`, caption: `${speedLabel.value}, on three kills with the Dual Berettas.` }
     case 'effects': case 'transitions': case 'clips': return null
     case 'guncam': return camOn.value ? { name: 'guncam-whole', caption: 'The gun cam, behind your gun.' } : { name: 'guncam-pov', caption: 'First person, your own view.' }
+    case 'game': return shownGame.value ? { name: shownGame.value[0], caption: shownGame.value[1] }
+      : { name: gameExample('graphics', game.value.graphics), caption: game.value.graphics === 'max' ? 'Max graphics.' : 'Your own graphics.' }
     default: return isOwn.value && l ? { name: 'effect-color-off', caption: 'The sample clip, cut your way.', look: l }
       : { name: `look-${pick.value}`, caption: 'The sample clip, cut your way.' }
   }
 })
 
-// --- Finish: the choices as one sentence, each word a way back to its step
+// --- Finish: the formats, and the choices as one sentence, each word a way back to its step
+const FORMATS: [string, string, string][] = [['vertical', 'Vertical', '1080×1920'], ['landscape', 'Landscape', '1920×1080']]
 const effectsOn = computed(() => groups.value.flatMap(g => g[1]))
 const sentence = computed(() => {
   const l = look.value, all = effectsOn.value, kept = all.filter(isOn), ms = moves.value.map(m => m[0]), keptMoves = ms.filter(isOn)
@@ -172,7 +185,8 @@ const sentence = computed(() => {
     { text: timing.value === 'none' ? ', with ' : ' speed, with ' }, { word: count(kept.length, all.length, 'effects'), step: 'effects' as Step, what: 'the effects' }, { text: ', ' },
     { word: way, step: 'transitions' as Step, what: 'the transitions' }, ...transitionsOn.value ? [{ text: ' made from your clips' }] : [],
     { text: ', and the gun cam ' }, { word: camOn.value ? 'on the drop' : 'off', step: 'guncam' as Step, what: 'the gun cam' },
-    { text: '. MontCS records ' }, { word: captures.value.word, step: 'clips' as Step, what: 'the clips' }, { text: `${captures.value.rest}.` },
+    { text: '. MontCS records ' }, { word: captures.value.word, step: 'clips' as Step, what: 'the clips' }, { text: `${captures.value.rest}, in ` },
+    { word: gameSays.value.word, step: 'game' as Step, what: 'how CS2 looks' }, { text: `${gameSays.value.rest}.` },
   ]
 })
 
@@ -181,7 +195,7 @@ async function finish() {
   if (unnamed.value) return go('look')  // a name of its own first
   if (!captured.value.length) return go('clips')
   failed.value = ''
-  try { await api('/capture', { json: capture.value }) } catch (e: any) { failed.value = e.message; return }
+  try { await api('/capture', { json: capture.value }); await api('/game', { json: game.value }) } catch (e: any) { failed.value = e.message; return }
   if (look.value) {
     let id = pick.value
     if (isOwn.value) {
@@ -193,14 +207,16 @@ async function finish() {
     if (!(await flushLooks())) return  // not kept: the toast says why, and the window stays
     localStorage.setItem('look', JSON.stringify({
       timing: speed.value === 'auto' || speed.value === 'none' ? null : speed.value,
-      off: [...off.value, ...speed.value === 'none' ? ['speed'] : []], formats,
+      off: [...off.value, ...speed.value === 'none' ? ['speed'] : []],
+      formats: FORMATS.map(f => f[0]).filter(f => formats.value.includes(f)),
     }))
   }
   await invoke('setup_done').catch(() => {})
 }
 // why the step on the screen, or an earlier one, does not let the person go on
 const blocked = computed(() => (at.value === 'look' || !next.value) && unnamed.value ? 'Ready once your look has a name of its own'
-  : (at.value === 'clips' || !next.value) && !captured.value.length ? 'Ready once you pick at least one kind of clip' : undefined)
+  : (at.value === 'clips' || !next.value) && !captured.value.length ? 'Ready once you pick at least one kind of clip'
+    : !next.value && !formats.value.length ? 'Ready once you pick at least one format' : undefined)
 // the example as large as the window allows, 16:9: the height left by the header, footer, padding, caption and lane
 const exampleWidth = computed(() => `min(100%, calc((100dvh - ${at.value === 'speed' ? 332 : 196}px) * 16 / 9))`)
 
@@ -216,10 +232,10 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
     <header class="flex h-14 shrink-0 items-center gap-4.5 border-b border-default ps-3.5 pe-7">
       <h1 class="-mt-1.5 -mb-3.5 leading-none"><TheSignature :width="120" /></h1>
       <span :class="[kicker, 'max-[900px]:hidden']">Your defaults</span>
-      <nav aria-label="Steps" class="ms-auto flex items-center gap-5 max-[860px]:gap-3.5">
+      <nav aria-label="Steps" class="ms-auto flex items-center gap-5 max-[860px]:gap-2.5">
         <button
           v-for="(s, i) in steps" :key="s" type="button" :aria-current="at === s ? 'step' : undefined" :disabled="i > reached"
-          class="flex h-14 items-center gap-1.75 border-b-2 text-[13px] transition-colors enabled:hover:text-highlighted disabled:opacity-55"
+          class="flex h-14 items-center gap-1.75 border-b-2 text-[13px] whitespace-nowrap transition-colors enabled:hover:text-highlighted disabled:opacity-55"
           :class="at === s ? 'border-primary text-primary' : 'border-transparent text-muted'" @click="go(s)"
         ><span class="font-mono text-[11px]">0{{ i + 1 }}</span>{{ NAMES[s] }}</button>
       </nav>
@@ -351,6 +367,13 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
           </div>
         </template>
 
+        <template v-else-if="at === 'game'">
+          <h2 id="step-game" class="font-serif text-[30px] leading-[1.1] text-highlighted">How CS2 looks on film.</h2>
+          <p class="mt-1.5 mb-3.5 text-muted">Only while MontCS records. The game you play stays as it is.</p>
+          <GameChoices v-model="game" @show="(name, label) => shownGame = [name, `${label}.`]" />
+          <p class="border-t border-default pt-3 text-[13px] leading-snug text-muted">It is recorded into each clip. Those you already have stay as they are: the library marks them, and can record them again.</p>
+        </template>
+
         <template v-else-if="at === 'clips'">
           <h2 id="step-clips" class="font-serif text-[30px] leading-[1.1] text-highlighted">Pick the clips to capture.</h2>
           <p class="mt-1.5 mb-3.5 text-muted">A clip is recorded when it fits any of these. Headshots only: just when every kill in it is a headshot.</p>
@@ -368,7 +391,17 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
               >{{ p.word }}</button><template v-else>{{ p.text }}</template>
             </template>
           </p>
-          <p class="mt-4.5 text-[15px] leading-relaxed text-muted">Click a word to change it. After this, they are under Looks, More settings and Settings in the editor.</p>
+          <p class="mt-4.5 text-[15px] leading-relaxed text-muted">Click a word to change it. After this, they are under Looks and Settings in the editor.</p>
+          <fieldset class="m-0 mt-4.5 min-w-0 border-0 border-t border-default p-0 pt-3">
+            <legend :class="[kicker, 'float-left w-full pb-1.5']">Formats</legend>
+            <div class="clear-left grid grid-cols-2 gap-x-4">
+              <label v-for="[id, label, size] in FORMATS" :key="id" :class="radioRow">
+                <input v-model="formats" type="checkbox" :value="id" :class="[box, 'mt-0.75']">
+                <span>{{ label }}</span>
+                <span class="col-start-2 font-mono text-xs text-dimmed">{{ size }}</span>
+              </label>
+            </div>
+          </fieldset>
           <p class="mt-3.5 text-[15px] leading-relaxed text-muted">Next, add a song, and MontCS does the rest.</p>
         </template>
       </section>

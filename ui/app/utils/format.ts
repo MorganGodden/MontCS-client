@@ -21,8 +21,9 @@ let engine = { url: '', token: '' }
 export const setEngine = (found: typeof engine) => { engine = found }
 export const engineUrl = (path: string) => `${engine.url}${path}${path.includes('?') ? '&' : '?'}t=${engine.token}`
 export const fileUrl = (kind: 'clips' | 'out', name: string) => engineUrl(`/files/${kind}/${encodeURIComponent(name)}`)
-/** A picture of a recording (clips) or a finished video (out), by its file's name. */
-export const thumbUrl = (kind: 'clips' | 'out', file: string) => engineUrl(`/thumb/${kind}/${encodeURIComponent(file)}`)
+/** A picture of a recording (clips) or a finished video (out), by its file's name. made: when, for a clip, which can be
+ * recorded again under the same name. */
+export const thumbUrl = (kind: 'clips' | 'out', file: string, made?: number) => engineUrl(`/thumb/${kind}/${encodeURIComponent(file)}${made ? `?made=${made}` : ''}`)
 /** What a file is, as the engine read it from the file itself (media in edit.py). */
 export const fileFacts = (f: any): [string, string][] => [
   ['Made', fullDate(f.made * 1000)],

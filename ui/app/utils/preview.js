@@ -342,6 +342,12 @@ export class Preview {
   set(line, songUrl, ready) {
     const before = JSON.stringify([this.line?.shots, this.line?.preset.shots, this.songUrl])
     Object.assign(this, {line, ready, songUrl})
+    // a clip that is not ready any more is being made again from a new recording: its old picture goes
+    for (const id of this.known ?? []) if (!ready.has(id)) {
+      this.clips.get(id)?.close(); this.clips.delete(id)
+      for (const url of this.files.keys()) if (url.startsWith(`/files/preview/${id}.`) || url.startsWith(`/files/preview/${id}-`)) this.files.delete(url)
+    }
+    this.known = new Set(ready)
     this.start = line.shots[0].times[0]
     this.end = line.shots.at(-1).times.at(-1)
     this.time = Math.min(this.time, this.end - this.start)

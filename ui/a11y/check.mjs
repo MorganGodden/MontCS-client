@@ -92,8 +92,6 @@ try {
   }
   await step('a seam: the next clip\'s way in', () => page.locator('button[aria-label^="Transition into"]').nth(1).click())
   await page.getByRole('button', { name: 'Back to the whole video' }).click()
-  await step('More settings', () => page.getByRole('button', { name: 'More settings' }).click())
-  await page.getByRole('button', { name: 'Done' }).click()
   await step('View, with safe zones on', async () => {
     await page.getByRole('button', { name: 'View', exact: true }).click()
     await page.getByRole('menuitemcheckbox', { name: 'TikTok' }).click()
@@ -130,6 +128,10 @@ try {
     }
     await page.keyboard.press('Escape'); await page.waitForTimeout(300)
   }
+  await page.keyboard.press('Escape')
+  page.once('dialog', d => d.accept())
+  const [old] = await Promise.all([page.waitForRequest(/\/again/), page.getByRole('button', { name: 'Record them again' }).click()])
+  if (JSON.stringify(old.postDataJSON()) !== '{"ids":["c1","c3"]}') { failed++; console.log('✗ the timeline does not record its clips with other game settings again') }
   const library = () => page.getByRole('button', { name: 'Library', exact: true }).click()
   const shelf = name => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
   const group = async (name) => { await page.getByRole('combobox', { name: /^Which clips/ }).click(); await page.getByRole('option', { name: new RegExp(`^${name}`) }).click() }
@@ -143,6 +145,10 @@ try {
   await about(page).getByRole('button', { name: 'Change the clips to capture' }).waitFor({ timeout: 3000 })
   await step('the library: the published clips', () => group('Published'))
   await group('Usable clips')
+  await step('the library: a clip recorded with other game settings', () => page.getByRole('button', { name: /Other game settings/ }).first().click())
+  page.once('dialog', d => d.accept())
+  const [again] = await Promise.all([page.waitForRequest(/\/again/), about(page).getByRole('button', { name: 'Record it again' }).click()])
+  if (JSON.stringify(again.postDataJSON()) !== '{"ids":["c1"]}') { failed++; console.log('✗ the library does not record the clip picked again') }
   await step('the library: the clips to capture', () => page.getByRole('button', { name: 'Clips to capture', exact: true }).click())
   const [kept] = await Promise.all([page.waitForRequest(/\/capture/), page.getByRole('checkbox', { name: /^3k/ }).uncheck()])
   if (kept.postDataJSON()['3k'] !== 'off') { failed++; console.log('✗ the library does not keep the clips to capture') }
@@ -200,6 +206,11 @@ try {
   await step('the setup window: effects', next)
   await step('the setup window: transitions', next)
   await step('the setup window: gun cam', next)
+  await step('the setup window: game', next)
+  await step('the setup window: game, others picked', async () => {
+    for (const name of [/^Max/, /^Hidden/, /^Strong/]) await page.getByRole('radio', { name }).check()
+    await page.getByRole('checkbox', { name: /^Glow/ }).check()
+  })
   await step('the setup window: clips', next)
   await step('the setup window: clips, none picked', async () => {
     for (const box of await page.getByRole('checkbox').all()) await box.uncheck()
@@ -210,13 +221,21 @@ try {
   })
   await step('the setup window: finish', next)
   await page.getByRole('button', { name: /^one of six kinds: the clips/ }).waitFor({ timeout: 3000 })
-  const [sent] = await Promise.all([page.waitForRequest(/\/capture/), page.getByRole('button', { name: 'Open MontCS' }).click()])
+  await page.getByRole('button', { name: /^max graphics: how CS2 looks/ }).waitFor({ timeout: 3000 })
+  await step('the setup window: finish, no format picked', () => page.getByRole('checkbox', { name: /^Vertical/ }).uncheck())
+  if (await page.getByRole('button', { name: 'Open MontCS' }).isEnabled()) { failed++; console.log('✗ the setup window finishes with no format picked') }
+  await page.getByRole('checkbox', { name: /^Landscape/ }).check()
+  const [sent, game] = await Promise.all([page.waitForRequest(/\/capture/), page.waitForRequest(/\/game/), page.getByRole('button', { name: 'Open MontCS' }).click()])
+  if (JSON.stringify(game.postDataJSON()) !== JSON.stringify({ graphics: 'max', gun: 'hidden', dof: 'strong', glow: true })) { failed++; console.log('✗ the game settings picked are not the ones sent') }
   if (JSON.stringify(sent.postDataJSON()) !== JSON.stringify({ '2k': 'headshots', '3k': 'off', '4k': 'off', '5k': 'off', smoke: 'off', wallbang: 'off' })) { failed++; console.log('✗ the clips picked are not the ones sent') }
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('look') || '{}').formats?.join() === 'landscape', null, { timeout: 3000 })
   await open('ready', 'setup', { width: 760, height: 540 }); await check('the setup window, in its smallest size')
   await step('the setup window: speed, in its smallest size', next)
   await step('the setup window: effects, in its smallest size', next)
   for (let i = 0; i < 2; i++) await next()
+  await step('the setup window: game, in its smallest size', next)
   await step('the setup window: clips, in its smallest size', next)
+  await step('the setup window: finish, in its smallest size', next)
   // with motion, the signature is the WebGL sticker (where the browser has WebGL2; otherwise the SVG again)
   await open('ready', 'main', undefined, true)
   await page.locator('header canvas').waitFor({ state: 'visible', timeout: 5000 }).catch(() => console.log('    (no WebGL2 here: the SVG signature)'))

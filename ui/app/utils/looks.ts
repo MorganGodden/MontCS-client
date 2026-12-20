@@ -60,7 +60,7 @@ export function says(c: Control, look: Look): string {
   return c.options!.find(o => o[0] === v)?.[1] ?? String(v)
 }
 
-/** The effects a look has to switch off (edit.py EFFECTS): what More settings and the setup's Effects step list. */
+/** The effects a look has to switch off (edit.py EFFECTS): what the setup's Effects step lists. */
 export function effectsOf(l: Look): string[] {
   const has: Record<string, boolean> = {
     speed: l.speed !== 'none', shutter: l.blur > 0, zoom: l.zoom > 0, shake: l.shake > 0, flash: l.flash > 0, transitions: true,

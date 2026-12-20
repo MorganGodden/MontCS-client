@@ -26,15 +26,16 @@ for i, s in enumerate(PLANS["preview"][0]["shots"][:8]):
                   "transition": None if kind in ("cut", "dissolve", "white") else [kind, 24], "camera": None, "parent": None,
                   "curve": [0, 0], "steps": [[0, 0]] * 4 if kind in ("scope", "gun", "portal") else None, "radar": None,
                   "video": f"c{i}", "kind": kind, "fits": ["cut", "dissolve", "white", "slide"] + ([kind] if kind not in ("cut", "dissolve", "white") else []),
-                  "emphasis": i == 3, "hold": 0, "unrecorded": False, "failed": ""})
+                  "emphasis": i == 3, "hold": 0, "unrecorded": False, "failed": "", "outdated": i in (1, 3)})
 def clips(ready=True, used=()):
     out = [{"id": f"c{i}", "demo": "m1", "map": MAPS[i % 6], "date": "2026-12-10", "round": 3 + i * 2, "kills": 2 + i % 3,
             "weapons": [WEAPONS[i % 6]], "tags": ["2x headshot"] if i == 3 else ["headshot"] if i % 2 else [], "score": 10 - i, "used": f"c{i}" in used, "file": f"c{i}.mp4",
-            "reused": False, "seconds": 8, "captured": True, "never": False, "recorded": True, "ready": ready, "failed": False} for i in range(len(SHOTS))]
+            "reused": False, "seconds": 8, "captured": True, "never": False, "recorded": True, "made": 1797000000, "outdated": i in (1, 3), "ready": ready, "failed": False} for i in range(len(SHOTS))]
     out += [{"id": f"s{i}", "demo": "m1", "map": MAPS[(i + 2) % 6], "date": "2026-12-10", "round": 20 + i, "kills": 1 if i == 0 else 3,
              "weapons": ["AWP" if i == 0 else "AK-47"], "tags": ["wallbang"] if i == 0 else ["2x headshot"], "score": 4 - i,
-             "used": i == 2, "file": f"s{i}.mp4", "reused": i == 1, "seconds": 6, "captured": False, "never": i == 1, "recorded": i != 1, "ready": False, "failed": False} for i in range(3)]
+             "used": i == 2, "file": f"s{i}.mp4", "reused": i == 1, "seconds": 6, "captured": False, "never": i == 1, "recorded": i != 1, "made": 1797000000, "outdated": False, "ready": False, "failed": False} for i in range(3)]
     return out
+GAME = {"graphics": "mine", "gun": "mine", "dof": "off", "glow": False}  # DEFAULT in game.py
 BASE = {
     "matches": [{"id": "m1", "map": "de_dust2", "date": "2026-12-10", "mode": "premier", "score": [13, 9], "seconds": 1900, "code": "CSGO-aaaaa"}], "songs": [{"id": "s1", "name": "Night Drive", "file": "s1.wav", "uses": 2},
                                                                              {"id": "s2", "name": "Low Light (Official Video)", "file": "s2.wav", "uses": 0}],
@@ -42,6 +43,7 @@ BASE = {
                 "files": {"2026-12-09 21.14.05 velocity-vertical.mp4": 61_000_000}},
                {"name": "2026-12-08 20.00 cinematic", "published": False, "clips": [], "files": {"2026-12-08 20.00 cinematic-landscape.mp4": 90_000_000}}],
     "capture": dict.fromkeys(("2k", "3k", "4k", "5k", "smoke", "wallbang"), "all") | {"2k": "headshots"},
+    "game": GAME,
     "jobs": [], "sizes": [10, 25, 50], "links": True, "licensed": True, "minimum": 61, "maximum": 90, "lengths": [30, 45, 61, 90, 120, 180],
     "effects": {"speed": "Speed changes", "shutter": "Motion blur", "zoom": "Zoom on kills", "shake": "Shake on kills", "flash": "White flashes",
                 "transitions": "Transitions", "color": "Colour grade", "vignette": "Dark corners", "shots": "Gunshot sounds", "guncam": "Gun cam on the drop"},
@@ -64,9 +66,11 @@ BASE = {
 FACTS = {"file": "a-recording.mp4", "size": 61_000_000, "made": 1797000000, "width": 1920, "height": 1080, "fps": 120, "video": "h264", "audio": "aac",
          "seconds": 8, "rate": 61_000_000}
 def clip_details(i):
-    """What the library says about a clip: s1 is not recorded, c0 has a gun cam, c1 a recording that cannot be read."""
+    """What the library says about a clip: c1 and c3 have other game settings than the ones of now, s1 is not recorded, c0 has a gun cam, c1 a recording that cannot be read."""
     gun = [{"shape": s, "angle": "rifle", **FACTS, "file": f"{i}_{s}.mp4"} for s in ("whole", "switch")] if i == "c0" else []
     first = {"shape": "pov", "angle": None, **(FACTS if i != "c1" else {"file": "c1.mp4", "size": 9, "made": 1797000000, "failed": "The file is there, but MontCS could not read it."})}
+    for r in (first, *gun):
+        r.update(game=GAME | ({"graphics": "max", "dof": "soft", "glow": True} if i in ("c1", "c3") else {}), outdated=i in ("c1", "c3"))
     return {"demo": "match730_1.dem", "start": 6400, "end": 6912, "tick": 64, "kills": [2.9, 4.2], "recordings": [] if i == "s1" else [first, *gun],
             "failed": [{"angle": None, "why": "CS2 could not play it back."}] if i == "s1" else []}
 def video_details(name):
@@ -175,7 +179,7 @@ class Handler(SimpleHTTPRequestHandler):
             if scenario == "short":
                 draft["problem"] = f"You are {round(want - draft['seconds'])} seconds of clips short of a one-minute video."
             if scenario == "unrecorded":  # the first clip's gun cam, and the third clip altogether
-                draft["shots"] = [s | ({"camera": {"shape": "whole", "angle": "rifle"}} if i == 0 else {}) | ({"unrecorded": True, "video": None} if i in (0, 2) else {})
+                draft["shots"] = [s | ({"camera": {"shape": "whole", "angle": "rifle"}} if i == 0 else {}) | ({"unrecorded": True, "video": None, "outdated": False} if i in (0, 2) else {})
                                   for i, s in enumerate(SHOTS)]
                 draft.update(missing=2, record_seconds=110)
             if scenario == "failed":

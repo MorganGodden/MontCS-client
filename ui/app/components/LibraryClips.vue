@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The library's clips: the usable ones, the published ones or those excluded from new videos; the one picked to watch, and how it was recorded.
-const { state, shelf, showIn, api, act, refresh, setNever, clip } = useMontage()
+const { state, shelf, showIn, api, act, refresh, setNever, clip, recordAgain, recordingAgain } = useMontage()
 // --- Which of them, among the filters: the first is always there, the others while there is something on them
 const GROUPS: [string, string][] = [['usable', 'Usable clips'], ['published', 'Published'], ['you', 'Excluded by you'], ['settings', 'Excluded by settings']]
 const groupOf = (c: any) => c.never ? 'you' : c.used ? 'published' : leftOut(c) ? 'settings' : 'usable'
@@ -17,7 +17,7 @@ const { shown, tools } = useShelfList('clips', () => state.value.clips.filter((c
   { id: 'kills', label: 'Kills', all: 'Any kills', of: c => plural(c.kills, 'kill') },
   // "2x headshot" and "1v3 clutch" are a headshot and a clutch
   { id: 'kind', label: 'Kind', all: 'All kinds', of: c => c.tags.map((t: string) => t.replace(/^\d+(x|v\d+) /, '').replace(/^./, x => x.toUpperCase())) },
-  { id: 'recorded', label: 'Recording', all: 'Recorded or not', of: c => c.recorded ? 'Recorded' : none(c) },
+  { id: 'recorded', label: 'Recording', all: 'Recorded or not', of: c => c.outdated ? ['Recorded', 'Other game settings'] : c.recorded ? 'Recorded' : none(c) },
 ], [
   { label: 'Newest first', by: newest }, { label: 'Oldest first', by: (a, b) => a.date.localeCompare(b.date) || newest(a, b) },
   { label: 'Best rated first', by: (a, b) => b.score - a.score }, { label: 'Most kills first', by: (a, b) => b.kills - a.kills || newest(a, b) },
@@ -28,10 +28,12 @@ const match = computed(() => state.value.matches.find((m: any) => m.id === picke
 const uses = computed(() => state.value.videos.filter((v: any) => v.clips.includes(picked.value?.id)))
 const none = (c: any) => c.failed ? 'Cannot be shown' : 'Not recorded yet'
 
+const stale = computed(() => state.value.clips.filter((c: any) => c.outdated && groupOf(c) === 'usable'))
+
 // asked for again when a recording is finished
 const about = shallowRef<any>(null), problem = ref('')
 const done = computed(() => state.value.jobs.findLast((j: any) => ['done', 'failed'].includes(j.state))?.id)
-watch([() => picked.value?.id, () => picked.value?.recorded, done], async ([id], before) => {
+watch([() => picked.value?.id, () => picked.value?.recorded, done, () => JSON.stringify(state.value.game)], async ([id], before) => {
   if (id !== before[0]) about.value = null
   problem.value = ''
   if (!id) return
@@ -81,6 +83,10 @@ const facts = computed<[string, string][]>(() => {
     <div class="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
       <UButton class="h-10 px-4 text-highlighted" @click="picking = true">Clips to capture</UButton>
       <span class="text-[13px] text-muted">New videos only use the kinds you pick.</span>
+      <div v-if="stale.length" class="flex w-full items-center gap-4">
+        <UButton class="h-10 shrink-0 px-4 text-highlighted" :disabled="recordingAgain" @click="recordAgain(stale)">Record {{ plural(stale.length, 'clip') }} again</UButton>
+        <span class="text-[13px] text-muted">{{ stale.length === 1 ? 'It was' : 'They were' }} recorded with other game settings than yours now.</span>
+      </div>
     </div>
     <USlideover
       v-model:open="picking" title="Clips to capture" description="A clip is captured when it fits any of these. Headshots only: just when every kill in it is a headshot."
@@ -103,17 +109,18 @@ const facts = computed<[string, string][]>(() => {
       <ul class="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-4 gap-y-6">
         <li v-for="c in shown" :key="c.id">
           <button type="button" :aria-current="c.id === picked.id || undefined" class="group block w-full cursor-pointer rounded-[4px] text-start" @click="shelf.clips = c.id">
-            <LibraryThumb :src="c.recorded ? thumbUrl('clips', c.file) : undefined" :none="none(c)" class="group-aria-[current]:ring-2 group-aria-[current]:ring-primary" />
+            <LibraryThumb :src="c.recorded ? thumbUrl('clips', c.file, c.made) : undefined" :none="none(c)" class="group-aria-[current]:ring-2 group-aria-[current]:ring-primary" />
             <span class="mt-2 block text-sm text-highlighted">{{ kills(c) }}, {{ c.weapons.join(', ') }}</span>
             <span class="block text-[13px] text-muted">{{ mapName(c.map) }}, round {{ c.round }}</span>
             <span class="block font-mono text-xs text-dimmed">{{ shortDate(c.date) }} · {{ clock(c.seconds) }}</span>
+            <span v-if="c.outdated" class="block text-[13px] text-warning">Other game settings</span>
           </button>
         </li>
       </ul>
     </template>
     <template #top>
       <div class="mb-5">
-        <LibraryPlayer v-model="watching" :src="file && fileUrl('clips', file)" :picture="file && thumbUrl('clips', file)" label="this clip" :none="none(picked)" />
+        <LibraryPlayer v-model="watching" :src="file && `${fileUrl('clips', file)}&made=${picked.made}`" :picture="file && thumbUrl('clips', file, picked.made)" label="this clip" :none="none(picked)" />
         <div v-if="watching || recordings.length > 1" class="mt-2.5 flex items-center gap-2">
           <USelect v-if="recordings.length > 1" :model-value="file" :items="recordings" aria-label="Recording" class="h-8 min-w-0 flex-1" @update:model-value="chosen = $event" />
           <UButton v-if="watching" class="h-8" @click="watching = false">Close</UButton>
@@ -125,6 +132,10 @@ const facts = computed<[string, string][]>(() => {
         <p class="text-sm text-highlighted">{{ picked.never ? 'You excluded this clip, so new videos won\'t use it.' : 'Your Clips to capture settings exclude this clip, so new videos won\'t use it.' }}</p>
         <UButton v-if="picked.never" @click="setNever(picked.id, false)">Use this clip again</UButton>
         <UButton v-else @click="picking = true">Change the clips to capture</UButton>
+      </div>
+      <div v-if="picked.outdated" class="mb-5 grid justify-items-start gap-2.5 border-l-2 border-warning ps-3.5">
+        <p class="text-sm text-highlighted">This clip was recorded with other game settings than the ones you have now.</p>
+        <UButton :disabled="recordingAgain" @click="recordAgain([picked])">Record it again</UButton>
       </div>
       <LibraryFacts :rows="facts">
         <dt>Match</dt>
@@ -144,7 +155,8 @@ const facts = computed<[string, string][]>(() => {
           <li v-for="r in about?.recordings" :key="r.file">
             <p class="mb-1.5 text-sm text-highlighted">{{ camera(r) }}</p>
             <p v-if="r.shape === 'switch'" class="mb-1.5 text-[13px] text-muted">Put together from the first-person and gun cam recordings.</p>
-            <LibraryFacts :rows="fileFacts(r)" />
+            <p v-if="r.outdated" class="mb-1.5 text-[13px] text-warning">Not your game settings of now.</p>
+            <LibraryFacts :rows="[...gameFacts(r.game, Boolean(r.angle)), ...fileFacts(r)]" />
           </li>
         </ul>
       </section>

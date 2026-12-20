@@ -154,7 +154,7 @@ const heading = 'mb-3 font-serif text-[22px] leading-tight text-highlighted'
         <h4 id="export-clips" :class="heading">Its clips, in order</h4>
         <ol class="space-y-3">
           <li v-for="(s, i) in shots" :key="i" class="grid grid-cols-[96px_minmax(0,1fr)] gap-3 text-[13px] leading-snug">
-            <LibraryThumb :src="s.now?.recorded ? thumbUrl('clips', s.now.file) : undefined" none="No picture" class="self-start" />
+            <LibraryThumb :src="s.now?.recorded ? thumbUrl('clips', s.now.file, s.now.made) : undefined" none="No picture" class="self-start" />
             <div>
               <LibraryLink v-if="s.now" @click="showIn('clips', s.now.id)">{{ s.title }}</LibraryLink>
               <span v-else>{{ s.title }}</span>

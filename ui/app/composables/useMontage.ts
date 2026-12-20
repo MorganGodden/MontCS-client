@@ -34,7 +34,7 @@ const wanted = new Set<string>()
 // How long videos should be at least, as set in Settings. null: MontCS's own, a little over a minute (state.minimum).
 const length = ref<number | null>((import.meta.client && Number(localStorage.getItem('length'))) || null)
 // What the person decided. null means: decide for me. look: this video's look, by id (useLooks); null: the default one.
-// The timing, the effects switched off and the formats stay for the next videos (keepLook), as setup leaves them.
+// The timing, the effects switched off and the formats are the setup window's, for every video.
 const kept = () => { const { timing = null, off = [], formats = ['vertical'] } = JSON.parse((import.meta.client && localStorage.getItem('look')) || '{}'); return { timing, off, formats } }
 const choice = reactive<any>({
   song: null, drop: null, order: null, without: [], cuts: {}, cams: {}, emphasis: {}, seconds: null, look: null, ...kept(),
@@ -42,7 +42,6 @@ const choice = reactive<any>({
 let toast: ReturnType<typeof useToast> | null = null
 let songId: string | null = null
 
-const keepLook = () => localStorage.setItem('look', JSON.stringify({ timing: choice.timing, off: choice.off, formats: choice.formats }))
 /** The look this video has: the one picked for it, else the default. */
 const lookId = () => {
   const id = choice.look ?? useLooks().defaultId.value
@@ -109,7 +108,7 @@ async function refresh() {
     // and a preview job ends with the transitions its clips offer.
     // Not a failed gun cam job: the new plan would start it again, for ever
     const s = state.value, recorded = s.jobs.findLast((j: any) => j.kind === 'start' ? ['done', 'failed'].includes(j.state) : ['camera', 'preview'].includes(j.kind) && j.state === 'done')?.id
-    const now = JSON.stringify([s.clips, s.songs, s.videos, s.matches, s.licensed, recorded])
+    const now = JSON.stringify([s.clips, s.songs, s.videos, s.matches, s.licensed, s.game, recorded])
     const names = s.videos.map((v: any) => v.name)
     if (videoNames && names.some((n: string) => !videoNames!.includes(n))) {
       Object.assign(choice, { song: null, drop: null, order: null, without: [], cams: {}, emphasis: {}, seconds: null, look: null })  // the next video starts fresh
@@ -159,6 +158,16 @@ function showIn(open: Shelf, id?: string) {
 /** Gets new matches if asked, and records what the video needs. more: also clips it does not need, all there are or
  * those of the new matches. */
 const start = (fetchMatches: boolean, more?: 'new' | 'all') => act(async () => { preview.value?.pause(); await api('/start', { json: { ...asked(), fetch: fetchMatches, more } }); await refresh() })
+/** Whether clips are being recorded again, or are about to be. */
+const recordingAgain = computed(() => Boolean(state.value?.jobs.some((j: any) => j.kind === 'again' && ['waiting', 'running'].includes(j.state))))
+/** Records clips again whose recordings were made with other game settings than the ones of now. */
+const recordAgain = (clips: any[]) => act(async () => {
+  const took = 30 * new Set(clips.map(c => c.demo)).size + 6 * clips.reduce((t, c) => t + c.seconds, 0)
+  if (!confirm(`Record ${clips.length === 1 ? 'this clip' : `${clips.length} clips`} again with your game settings? CS2 opens for ${minutes(took)}. The new recording takes the place of the old one.`)) return
+  preview.value?.pause()
+  await api('/again', { json: { ids: clips.map(c => c.id) } })
+  await refresh()
+})
 /** After CS2 closed: get the new matches and record, as the Start button does. Without a license or a song, the
  * page says what is needed first; a start that is already under way is left to finish. */
 async function recordHighlights() {
@@ -250,7 +259,7 @@ export function useMontage() {
   return {
     state, draft, problem, stopped, connect, offerUpdate, selected, openStep, shelf, showIn, openWord, safeZones, songInfo, preview, time, span, playState, volume, copying, choice, changed,
     length, lengthName, setLength, setDefaultLength, lookId, setLook, takeDefaults,
-    api, act, refresh, plan, start, exportVideo, undo, keepLook, clip, cut, named,
+    api, act, refresh, plan, start, recordAgain, recordingAgain, exportVideo, undo, clip, cut, named,
     move, leaveOut, setNever, addSpare, setCut, setCam, setEmphasis, moveDrop, take, download,
   }
 }

@@ -39,6 +39,7 @@ from werkzeug.serving import make_server  # noqa: E402
 
 import edit  # noqa: E402
 import flight  # noqa: E402
+import game  # noqa: E402
 import guncam  # noqa: E402
 import moves  # noqa: E402
 import remote  # noqa: E402
@@ -194,6 +195,23 @@ def capture():
 
 def never_used():
     return set(json.loads(NEVER.read_text())) if NEVER.exists() else set()
+
+
+def recordings(clip):
+    """The recordings CS2 made of a clip: {camera angle, or None for first person: file}."""
+    files = {angle: clip_file({**clip, "cam": angle}) for angle in (None, *guncam.ANGLES)}
+    return {angle: path for angle, path in files.items() if path.exists()}
+
+
+def outdated(clip):
+    """The camera angles of a clip's recordings that were made with other game settings than the person wants now."""
+    wanted = csdm.game_settings()
+    return [angle for angle, path in recordings(clip).items() if game.outdated(csdm.recorded_with(path), wanted, angle)]
+
+
+def fresh(made, *sources):
+    """Whether something made from these recordings is there, and not from before one of them was recorded again."""
+    return made.exists() and all(made.stat().st_mtime >= s.stat().st_mtime for s in sources if s.exists())
 
 
 def library():
@@ -364,6 +382,14 @@ def to_record(clips):
     return list(need.values())
 
 
+def looks_old(clip):
+    """Whether what a planned clip shows was recorded with other game settings than the person wants now. Not while it
+    still has to be recorded: then that is what there is to say about it."""
+    cam = clip.get("camera")
+    shown = {None} if not cam else {cam["angle"], None} if cam["shape"] == "switch" else {cam["angle"]}
+    return not why_broken(clip) and not to_record([clip]) and bool(shown & set(outdated(clip)))
+
+
 # --- Pages and state -----------------------------------------------------
 
 @app.before_request
@@ -394,11 +420,12 @@ def bad_request(error):
 def state():
     clips = [{k: c[k] for k in ("id", "demo", "map", "date", "round", "kills", "weapons", "tags", "score", "used", "reused", "captured", "never")}
              | {"kills": len(c["kills"]), "seconds": (c["end"] - c["start"]) / csdm.TICK, "recorded": is_recorded(c), "file": c["clip"].name,
-                "ready": (PREVIEW / f"{c['id']}.mp4").exists(), "failed": (c["id"], None) in broken} for c in library()]
+                "made": c["clip"].stat().st_mtime if is_recorded(c) else None, "outdated": bool(outdated(c)),
+                "ready": fresh(PREVIEW / f"{c['id']}.mp4", c["clip"]), "failed": (c["id"], None) in broken} for c in library()]
     return jsonify(clips=clips, matches=[{k: m[k] for k in m if k != "clips"} for m in matches()], songs=songs(),
                    videos=[{k: v[k] for k in v if k != "made"} for v in videos()], jobs=[job_view(j) for j in jobs[-12:]], sizes=SIZES, effects=edit.EFFECTS, moves=moves.MOVES, ordinary=ORDINARY_NAMES,
                    shapes=edit.SHAPES, angles=guncam.NAMES, links=LINKS, licensed=remote.licensed(),
-                   minimum=edit.MIN_SECONDS, maximum=edit.MAX_SECONDS, lengths=edit.LENGTHS, looks=edit.LOOKS, timings=edit.TIMINGS, capture=capture(),
+                   minimum=edit.MIN_SECONDS, maximum=edit.MAX_SECONDS, lengths=edit.LENGTHS, looks=edit.LOOKS, timings=edit.TIMINGS, capture=capture(), game=csdm.game_settings(),
                    styles={name: [e for e in edit.EFFECTS if edit.preset_without(name)[e]] for name in edit.PRESETS})
 
 
@@ -434,6 +461,13 @@ def keep_capture():
     if set(wanted.values()) == {"off"}:
         raise ValueError("Pick at least one kind of clip")
     write_whole(CAPTURE, wanted)
+    return jsonify(ok=True)
+
+
+@app.post("/game")
+def keep_game():
+    """Keeps how CS2 looks in the next recordings. Clips that are recorded already stay as they are (see /again)."""
+    write_whole(csdm.GAME, game.check(request.get_json()))
     return jsonify(ok=True)
 
 
@@ -503,15 +537,16 @@ def file_facts(path):
 def clip_details(clip_id):
     """How a clip was recorded: where in the demo it is, and every recording of it."""
     clip = next((c for c in library() if c["id"] == clip_id), None) or abort(404)
-    recordings = []
+    found = []
     for angle in (None, *guncam.ANGLES):
         filmed = clip_file({**clip, "cam": angle})
         for shape, path in (("whole" if angle else "pov", filmed), ("switch", filmed.with_name(f"{filmed.stem}_switch.mp4"))):
             if path.exists():
-                recordings.append({"shape": shape, "angle": angle, **file_facts(path)})
+                made = csdm.recorded_with(filmed)
+                found.append({"shape": shape, "angle": angle, "game": made, "outdated": game.outdated(made, csdm.game_settings(), angle), **file_facts(path)})
     name = DEMOS / f"{clip['demo']}.name"
     return jsonify(demo=name.read_text() if name.exists() else None, start=clip["start"], end=clip["end"], tick=csdm.TICK,
-                   kills=[csdm.seconds(clip, t) for t in clip["kills"]], recordings=recordings,
+                   kills=[csdm.seconds(clip, t) for t in clip["kills"]], recordings=found,
                    failed=[{"angle": angle, "why": why} for (i, angle), why in broken.items() if i == clip_id])
 
 
@@ -551,8 +586,9 @@ def show_draft():
     # video: the small copies to play, none until they are made. failed: why they never will be
     shots = [{k: s[k] for k in ("id", "times", "source", "length", "drop", "transition", "camera", "parent")}
              | {"curve": edit.curve(s, best["preset"]), "steps": s.get("steps"), "radar": s.get("radar"), "hold": s.get("hold", 0),
-                "emphasis": s["emphasis"], "feed": s["feed"], "unrecorded": bool(to_record([c])), "failed": why_broken(c),
-                "video": stem if not why_broken(c) and (PREVIEW / f"{(stem := footage(c)[1])}.mp4").exists() else None}
+                "emphasis": s["emphasis"], "feed": s["feed"], "unrecorded": bool(to_record([c])), "failed": why_broken(c), "outdated": looks_old(c),
+                "video": stem if not why_broken(c) and not (c["camera"] and unprepared([c]))
+                         and fresh(PREVIEW / f"{(stem := footage(c)[1])}.mp4", footage(c)[0]) else None}
              for s, c in zip(best["line"]["shots"], best["clips"])] if best["line"] else []
     for i, shot in enumerate(shots[1:], 1):
         # what the timeline can offer for the cut into this shot: the server's transitions from clips, and the ordinary ones
@@ -723,7 +759,7 @@ def download_music():
 
 def needs_preview(clip):
     return (is_recorded(clip) and not clip["used"] and (clip["id"], None) not in broken
-            and (not (PREVIEW / f"{clip['id']}.mp4").exists() or offers(clip["id"]) == {}))
+            and (not fresh(PREVIEW / f"{clip['id']}.mp4", clip["clip"]) or offers(clip["id"]) == {}))
 
 
 def find_offers(demo, clips, progress):
@@ -750,6 +786,7 @@ def prepare_previews(clips, progress):
             return
         progress("Making small copies of your clips", fraction=n / len(todo))
         try:
+            (PREVIEW / f"{c['id']}.json").unlink(missing_ok=True)  # what another recording showed: looked for again below
             edit.make_preview(c["clip"], PREVIEW / c["id"])
             for old in PREVIEW.glob(f"{c['id']}-*.mp4"):  # of its gun cam: prepare_cameras() makes them when they are needed
                 old.unlink()
@@ -762,10 +799,15 @@ def prepare_previews(clips, progress):
         find_offers(demo, [c for c in todo if c["demo"] == demo and not offers(c["id"])], progress)
 
 
+def filmed(clip):
+    """The recordings CS2 made that a clip with a free camera is put together from."""
+    return clip["clip"], clip_file({**clip, "cam": clip["camera"]["angle"]})
+
+
 def unprepared(clips):
     """The free-camera shots that are recorded but still miss their joined recording or small copy."""
     found = [(c, *footage(c)) for c in clips if c.get("camera") and not why_broken(c) and not to_record([c])]
-    return [c for c, path, stem in found if not (path.exists() and (PREVIEW / f"{stem}.mp4").exists())]
+    return [c for c, path, stem in found if not (fresh(path, *filmed(c)) and fresh(PREVIEW / f"{stem}.mp4", path))]
 
 
 def prepare_cameras(clips, progress):
@@ -775,9 +817,8 @@ def prepare_cameras(clips, progress):
         progress("Making small copies of the gun cam shots", fraction=n / len(todo))
         path, stem = footage(c)
         try:
-            if c["camera"]["shape"] == "switch" and not path.exists():
-                guncam.join(c["clip"], clip_file({**c, "cam": c["camera"]["angle"]}),
-                            csdm.seconds(c, c["kills"][-1]) - SWITCH_EARLY, path)
+            if c["camera"]["shape"] == "switch" and not fresh(path, *filmed(c)):
+                guncam.join(*filmed(c), csdm.seconds(c, c["kills"][-1]) - SWITCH_EARLY, path)
             edit.make_preview(path, PREVIEW / stem)
         except (RuntimeError, OSError, subprocess.CalledProcessError):
             traceback.print_exc()
@@ -837,6 +878,36 @@ def start():
                                                      "back, which can happen with demos from before a game update.")
         return " ".join(notes)
     return submit("start", "Getting your clips ready", task)
+
+
+@app.post("/again")
+def record_again():
+    """Records these clips again with the game settings of now: those of their recordings that were made with others."""
+    asked = set(request.get_json()["ids"])
+    clips = [c for c in library() if c["id"] in asked and outdated(c)]
+    if not clips:
+        raise ValueError("These clips already have your game settings")
+    if csdm.cs2_running():
+        raise ValueError("CS2 is running. Close it first, this would force-close your game.")
+
+    def task(progress):
+        notes, failed = [], 0
+        for n, demo in enumerate(demos := list(dict.fromkeys(c["demo"] for c in clips))):
+            group = [{**c, "cam": angle} for c in clips if c["demo"] == demo for angle in outdated(c)]
+            later, began = len(demos) - n - 1, time.time()
+            try:
+                csdm.record(demo, csdm.steam_id(), group, lambda text, **how: progress(
+                    f"{text}, {later} more {'match' if later == 1 else 'matches'} after this" if later else text, **how), again=True)
+            except csdm.Blocked:
+                raise
+            except (RuntimeError, OSError) as error:
+                traceback.print_exc()
+                notes.append(str(error))
+            failed += len({s["id"] for s in group if clip_file(s).stat().st_mtime < began})
+        prepare_previews([c for c in library() if c["id"] in asked], progress)
+        if failed:  # the old recording stays, and stays marked
+            raise RuntimeError(" ".join([f"CS2 could not record {failed} {'clip' if failed == 1 else 'clips'} again. The old recordings are still there.", *notes]))
+    return submit("again", "Recording clips again", task)
 
 
 @app.post("/export")

@@ -14,6 +14,7 @@ export const EXAMPLES = [
   'transitions-on', ...MOVES.map(m => `move-${m}`),
   ...['switch', 'replay', 'whole', 'pov'].map(s => `guncam-${s}`),
   ...CUTS.map(([c]) => `cut-${c}`),
+  ...['plain', 'max', 'further', 'furthest', 'hidden', 'soft', 'strong', 'glow'].map(g => `game-${g}`),  // CS2 itself, recorded with each
 ]
 
 /** The settings of a look the look editor draws over its example (lookFilter), on one without them. */

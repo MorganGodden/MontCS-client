@@ -1,6 +1,8 @@
 """Makes the example loops the setup window and the look editor play (ui/app/utils/examples.ts) from one clip: the best
 recorded one in the library. Needs the server's repo beside this one, for its planner, and an NVIDIA card.
-Run: .venv/bin/python scripts/examples.py [name ...]   (no names: all of them)
+Run: .venv/bin/python scripts/examples.py [name ...]   (no names: all but the game- ones)
+The game- ones show CS2 itself with each game setting, so CS2 opens and records a moment for each one named, or for all
+of them with "game": about a minute each. Not while MontCS records.
 
 A transition that clip does not offer comes out of, or between, the next best clips that do; it says which. What none
 can show is left out and said: the page has a card for it."""
@@ -18,6 +20,7 @@ sys.path[:0] = [str(ROOT), str(ROOT.parent / "server")]
 import app  # noqa: E402
 import csdm  # noqa: E402
 import edit  # noqa: E402
+import game  # noqa: E402
 import moves  # noqa: E402
 from montcs_server.planner import edit as planner  # noqa: E402
 
@@ -227,10 +230,41 @@ def pair(effect, shown, kind, slow, part, way, lines, silence):
     return f"pair-{effect}: {length * slow:.1f} s"
 
 
+# --- CS2 itself, recorded with each game setting (game.py) ----------------
+
+GAMES = {"plain": {}, "max": {"graphics": "max"}, "further": {"gun": "further"}, "furthest": {"gun": "furthest"}, "hidden": {"gun": "hidden"},
+         "soft": {"dof": "soft"}, "strong": {"dof": "strong"}, "glow": {"glow": True}}
+
+
+def film(names):
+    """The same three seconds around a kill with each of these settings, and nothing else changed."""
+    clip, me = next(c for c in CLIPS if not any("blind" in t for t in c["tags"])), csdm.steam_id()
+    kill = clip["kills"][0]
+    shot = {"start": kill - 96, "end": kill + 96, "kills": [kill], "victims": clip["victims"][:1]}
+    states, = csdm.positions(clip["demo"], [shot])
+    for name in names:
+        settings = game.DEFAULT | GAMES[name]
+        csdm._record_batch(clip["demo"], me, [shot], {id(shot): game.actions(settings, shot, states, me)}, settings=settings)
+        made = csdm.clip_path(clip["demo"], me, shot)
+        if not made.exists():
+            print(f"game-{name}: left out, CS2 did not record it", flush=True)
+            continue
+        with tempfile.TemporaryDirectory(dir=app.DATA) as tmp:
+            ffmpeg("-i", made, "-an", "-vf", "fps=60,scale=-2:720:flags=lanczos", *WRITE, f"{tmp}/loop.mp4")
+            ffmpeg("-i", f"{tmp}/loop.mp4", "-frames:v", 1, "-q:v", 4, f"{tmp}/first.jpg")
+            shutil.move(f"{tmp}/first.jpg", app.EXAMPLES / f"game-{name}.jpg")
+            shutil.move(f"{tmp}/loop.mp4", app.EXAMPLES / f"game-{name}.mp4")
+        made.unlink()
+        made.with_suffix(".json").unlink()
+        print(f"game-{name}: {clip['map']}, {clip['weapons'][0]}", flush=True)
+
+
 if __name__ == "__main__":
     app.EXAMPLES.mkdir(exist_ok=True)
     print(f"From {CLIP['id']} ({CLIP['map']}, {', '.join(CLIP['weapons'])}, score {CLIP['score']})")
     print(f"ui/app/utils/speed.ts draws its curve for KILLS = {np.round(KILLS, 3).tolist()}, END = {END:g}", flush=True)
+    if games := [n for n in GAMES if f"game-{n}" in sys.argv[1:] or "game" in sys.argv[1:]]:
+        film(games)
     wanted = {n: loop for n, loop in loops().items() if not sys.argv[1:] or n in sys.argv[1:]}
     with tempfile.TemporaryDirectory(dir=app.DATA) as tmp, ThreadPoolExecutor(2) as pool:
         silence = Path(tmp) / "silence.wav"  # no song: only the gunshots are heard

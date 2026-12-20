@@ -1,23 +1,21 @@
 <script setup lang="ts">
 // The column (DESIGN.md, Layout and The sentence): the state in words, the video as a sentence whose underlined
-// words are settings (the open one in italics, its choices right under it), a clip's own sentence once it is clicked
-// in the timeline, and More settings.
+// words are settings (the open one in italics, its choices right under it), and a clip's own sentence once it is clicked
+// in the timeline.
 import type { Action, Choice } from '~/utils/choices'
 
 const { state, draft, choice, selected, openWord, openStep, showIn, copying, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, move, leaveOut, setNever, addSpare, start, lookId, setLook } = useMontage()
 const looks = useLooks()
 const next = useNextStep()
 const shell = '__TAURI_INTERNALS__' in window
-const more = ref(false)
 const CLIP_WORDS = ['into', 'camera', 'angle', 'big']
 // a word of the video's sentence closes when a clip is clicked; the timeline's seams open 'into' themselves
-watch(selected, () => { more.value = false; if (openWord.value && !CLIP_WORDS.includes(openWord.value)) openWord.value = null })
+watch(selected, () => { if (openWord.value && !CLIP_WORDS.includes(openWord.value)) openWord.value = null })
 
 const at = computed(() => draft.value?.shots.findIndex((s: any) => s.id === selected.value) ?? -1)
 const shot = computed(() => at.value >= 0 ? draft.value.shots[at.value] : null)
-const mode = computed(() => more.value ? 'more' : shot.value ? 'clip' : 'video')
-const kicker = computed(() => mode.value === 'clip' ? [`Clip ${at.value + 1} of ${draft.value.shots.length}`, ...clip(shot.value!.id)?.tags ?? []].join(' · ')
-  : mode.value === 'more' ? `Video No. ${(state.value?.videos.length ?? 0) + 1}` : next.value.kicker)
+const mode = computed(() => shot.value ? 'clip' : 'video')
+const kicker = computed(() => mode.value === 'clip' ? [`Clip ${at.value + 1} of ${draft.value.shots.length}`, ...clip(shot.value!.id)?.tags ?? []].join(' · ') : next.value.kicker)
 
 // --- Words, written for the sentence: each reads in it whatever is chosen
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
@@ -77,6 +75,7 @@ const aside = computed(() => {
   if (!c) return []
   return [c.reused && 'Also in a video you have not published.',
     s.failed && `This clip cannot be shown. ${s.failed}`,
+    s.outdated && 'It was recorded with other game settings than the ones you have now. The timeline can record it again.',
     cam?.waiting && 'The gun cam is recorded with your next recording.',
     cam?.auto && 'The drop gets the gun cam by itself.',
     way.value?.wanted && way.value.wanted !== way.value.kind && `${cap(into(way.value.wanted))} does not fit here once the clips are on the beat, so it comes in ${into(way.value.kind)}.`,
@@ -162,14 +161,9 @@ const word = 'cursor-pointer underline decoration-1 underline-offset-[.15em] tra
 <template>
   <aside aria-label="Your video" class="min-w-0 overflow-y-auto border-s border-default px-11 pt-10 pb-8 max-[1100px]:px-8 max-[860px]:px-6 max-[860px]:pt-7 [scrollbar-color:var(--ui-border-accented)_transparent] [scrollbar-width:thin]" @keydown.esc="openWord = null">
     <BackButton v-if="mode === 'clip'" class="-mt-1 mb-4" @click="selected = null">Back to the whole video</BackButton>
-    <div class="mb-3.5 flex items-center justify-between gap-4">
-      <p role="status" class="font-mono text-[11px] tracking-[.14em] text-muted uppercase">{{ kicker }}</p>
-      <UButton v-if="mode === 'video' && next.sentence" class="shrink-0 text-[13px]" @click="more = true; openWord = null">More settings</UButton>
-    </div>
+    <p role="status" class="mb-3.5 font-mono text-[11px] tracking-[.14em] text-muted uppercase">{{ kicker }}</p>
 
-    <MoreSettings v-if="mode === 'more'" @done="more = false" />
-
-    <template v-else-if="mode === 'clip'">
+    <template v-if="mode === 'clip'">
       <h2 class="mb-3.5 font-serif text-[38px] leading-[1.08] max-[1100px]:text-[32px] max-[860px]:text-[28px] tracking-[-.01em] text-highlighted">{{ title }}</h2>
       <p class="font-serif text-[25px] leading-[1.3] max-[860px]:text-[22px]">
         <template v-for="(p, i) in clipParts" :key="i">

@@ -13,6 +13,7 @@ import numpy as np
 
 import csdm
 import flight
+import game
 
 W, H, FPS = 1920, 1080, 60
 FOCAL = 720  # pixels, CS2's view without a scope at 1080p
@@ -32,12 +33,14 @@ SHOWN = 0.15
 # Where a rifle in hand can be at 1080p, and three points on it: the gun twice and the hand.
 # shortcut: fits this machine's viewmodel settings, other ones need other numbers
 GUN_AREA = np.array([(900, 1080), (1060, 560), (1300, 540), (1600, 640), (1870, 900), (1870, 1080)])
+# The same further out than the picture goes, for a wider view that shows more of the gun
+WIDE_GUN_AREA = np.array([(780, 1400), (1060, 560), (1300, 540), (1600, 640), (2300, 1120), (2300, 1400)])
 GUN_POINTS = np.array([(1330, 900), (1560, 1010), (1250, 1020)])
 
 
 # --- What a clip offers ---------------------------------------------------
 
-def on_screen(me, them, height=BODY / 2):
+def on_screen(me, them, height=BODY / 2, focal=FOCAL):
     """Where a point above someone's feet is in the picture, and how many pixels tall they are. None if behind."""
     yaw, pitch = np.radians(me["yaw"]), np.radians(me["pitch"])
     ahead = np.array([np.cos(yaw) * np.cos(pitch), np.sin(yaw) * np.cos(pitch), -np.sin(pitch)])
@@ -47,12 +50,12 @@ def on_screen(me, them, height=BODY / 2):
     depth = way @ ahead
     if depth < 10:
         return None
-    return [float(W / 2 + FOCAL * (way @ right) / depth), float(H / 2 - FOCAL * (way @ np.cross(right, ahead)) / depth),
-            float(BODY * FOCAL / depth)]
+    return [float(W / 2 + focal * (way @ right) / depth), float(H / 2 - focal * (way @ np.cross(right, ahead)) / depth),
+            float(BODY * focal / depth)]
 
 
-def facts(clip, states, player):
-    """Everything study() can tell from the demo alone. Times are seconds into the recording."""
+def facts(clip, states, player, zoom=1):
+    """Everything study() can tell from the demo alone. Times are seconds into the recording. zoom: game.zoom() of it."""
     when = lambda tick: csdm.seconds(clip, tick)
     me = {t: s for t, s in states.get(player, {}).items() if s["is alive"]}
     first, last = clip["kills"][0], clip["kills"][-1]
@@ -63,7 +66,7 @@ def facts(clip, states, player):
         for t in range(start, end):
             them = states.get(victim, {}).get(t)
             at = them if them and (them["is alive"] or not at) else at
-            if at and t in me and not me[t]["is scoping"] and (place := on_screen(me[t], at)):
+            if at and t in me and not me[t]["is scoping"] and (place := on_screen(me[t], at, focal=FOCAL * zoom)):
                 found.append([round(v, 3) for v in (when(t), *place)])
         return found
 
@@ -88,7 +91,9 @@ def facts(clip, states, player):
         "gun": me[last]["weapon"] if last in me else None,
         "held": held.pop() if len(held) == 1 else None,
         # seconds, x, y, eye height over the floor, yaw, pitch
-        "view": [[round(v, 2) for v in (when(t), me[t]["x"], me[t]["y"], EYES - DUCK * me[t]["is ducking"], me[t]["yaw"], me[t]["pitch"])]
+        # shortcut: none in a wider view, so no Map flight: the server draws it in CS2's own view and would land with a
+        # jump. Send it the zoom once its planner can take one.
+        "view": [] if zoom != 1 else [[round(v, 2) for v in (when(t), me[t]["x"], me[t]["y"], EYES - DUCK * me[t]["is ducking"], me[t]["yaw"], me[t]["pitch"])]
                  for t in sorted(me)[::3]]}
 
 
@@ -137,21 +142,22 @@ def gun_model():
     return SamPredictor(model.eval())
 
 
-def find_gun(image):
+def find_gun(image, zoom=1):
     """The gun and hand in front of the picture as a mask from 0 to 255, or None if they cannot be told apart."""
+    fit = lambda points: np.round(CENTRE + (points - CENTRE) * zoom).astype(int)
     gun_model().set_image(image[:, :, ::-1])
-    points, world = GUN_POINTS, [(960, 300), (400, 700)]
+    points, world = fit(GUN_POINTS), [(960, 300), (400, 700)]
     masks, scores, _ = gun_model().predict(np.array([*points, *world]), np.array([1] * len(points) + [0] * len(world)),
-                                           box=np.array([1000, 600, 1900, 1079]))
+                                           box=np.clip(fit(np.array([(1000, 600), (1900, 1079 if zoom == 1 else H * 2)])), 0, (W - 1, H - 1)).ravel())
     raw = masks[scores.argmax()].astype(np.uint8)
-    area = cv2.fillPoly(np.zeros((H, W), np.uint8), [GUN_AREA], 1)
+    area = cv2.fillPoly(np.zeros((H, W), np.uint8), [fit(GUN_AREA if zoom == 1 else WIDE_GUN_AREA)], 1)
     round_brush = lambda size: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
     clean = cv2.morphologyEx(cv2.morphologyEx(raw & area, cv2.MORPH_CLOSE, round_brush(25)), cv2.MORPH_OPEN, round_brush(21))
     _, parts = cv2.connectedComponents(clean)
-    x, y = GUN_POINTS[0]
+    x, y = points[0]
     gun = (parts == parts[y, x]).astype(np.uint8) if parts[y, x] else np.zeros((H, W), np.uint8)
     # A gun covers about a tenth of the picture. Much more is gun and wall, and a lot outside the area is wall too.
-    if not 0.06 < gun.mean() < 0.15 or (raw.astype(bool) & ~area.astype(bool)).mean() > 0.35 * gun.mean():
+    if not 0.06 * zoom < gun.mean() < 0.15 or (raw.astype(bool) & ~area.astype(bool)).mean() > 0.35 * gun.mean():
         return None
     return cv2.GaussianBlur(gun * 255, (0, 0), 2)
 
@@ -178,7 +184,9 @@ def frame_at(video, seconds):
 
 def study(clip, states, player, out):
     """Write what a clip offers to {out}.json, and the pictures it needs next to it."""
-    found = {"version": VERSION, **facts(clip, states, player), "outline": None, "flash": False, "cutout": False,
+    settings = csdm.recorded_with(clip["clip"])
+    zoom = game.zoom(settings)
+    found = {"version": VERSION, **facts(clip, states, player, zoom), "outline": None, "flash": False, "cutout": False,
              "tone": [0.6, 0.6, 0.6]}
     kill = csdm.seconds(clip, clip["kills"][-1])
     video = cv2.VideoCapture(str(clip["clip"]))
@@ -194,7 +202,8 @@ def study(clip, states, player, out):
                 found["outline"] = [int(x), int(y), float(inside.max())]
                 edge = cv2.GaussianBlur(inside - outside, (0, 0), max(0.12 * inside.max(), 0.8))  # no stairs when enlarged
                 cv2.imwrite(f"{out}-outline.png", np.clip(edge / SPREAD * 255 + 127.5, 0, 255).astype(np.uint8))
-        if not found["scoped"] and (gun := find_gun(image)) is not None:
+        # furthest: its arm is not found (tested), and a gun without one would stay
+        if not found["scoped"] and settings["gun"] in ("mine", "further") and (gun := find_gun(image, zoom)) is not None:
             found["cutout"] = True
             cv2.imwrite(f"{out}-gun.png", gun)
         before = frame_at(video, kill - 0.15)

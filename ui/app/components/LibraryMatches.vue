@@ -63,7 +63,7 @@ const heading = 'mb-3 font-serif text-[22px] leading-tight text-highlighted'
         <p v-if="!picked.mine.length" class="text-[13px] text-muted">Nothing in it counts as a clip.</p>
         <ul class="space-y-2.5">
           <li v-for="c in picked.mine" :key="c.id" class="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-3 text-[13px]">
-            <LibraryThumb :src="c.recorded ? thumbUrl('clips', c.file) : undefined" none="None yet" />
+            <LibraryThumb :src="c.recorded ? thumbUrl('clips', c.file, c.made) : undefined" none="None yet" />
             <span><LibraryLink @click="showIn('clips', c.id)">{{ kills(c) }}, {{ c.weapons.join(', ') }}</LibraryLink>
               <span class="block text-muted">Round {{ c.round }}{{ c.used ? ', published' : '' }}{{ leftOut(c) && `, ${leftOut(c).toLowerCase()}` }}</span></span>
           </li>
