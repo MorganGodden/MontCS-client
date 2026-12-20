@@ -611,6 +611,9 @@ def test_tidy_beats():
     heard = np.delete(np.round(true / 0.02) * 0.02, [50, 51, 120])  # 20 ms steps, three missed beats
     tidy = edit.tidy_beats(heard[2:], true[-1] + 2)
     assert np.abs(tidy[:, None] - true).min(axis=0).max() < 1 / 120  # within half an output frame
+    # a stretch heard in double time, and a stray beat right after a real one, do not make the beats any faster
+    extra = np.sort(np.concatenate([true, (true[150:171] + true[151:172]) / 2, [true[60] + 0.08]]))
+    assert np.allclose(np.diff(edit.tidy_beats(extra, true[-1] + 0.1)), 60 / 88, atol=0.01)
 
 
 def test_fit():

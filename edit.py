@@ -194,10 +194,12 @@ def decode(path, rate, channels, start=0.0, duration=None):
 
 
 def tidy_beats(beats, duration):
-    """Fill gaps, extend to both ends of the song, and smooth out the tracker's 20 ms steps."""
+    """Fill gaps, drop extra beats, extend to both ends of the song, and smooth out the tracker's 20 ms steps."""
     period = float(np.median(np.diff(beats)))
     filled = [beats[0]]
     for b in beats[1:]:
+        if b - filled[-1] < 0.75 * period:
+            continue  # the tracker counts some parts in double time: clips planned on those beats would play twice as fast
         n = max(round((b - filled[-1]) / period), 1)
         filled.extend(np.linspace(filled[-1], b, n + 1)[1:])
     filled = np.array(filled)
