@@ -1,6 +1,7 @@
 """Transitions made from what happens in the clips.
 
-study() collects what a recorded clip offers: where the victim is on screen, real flicks, the scope, the muzzle flash.
+study() collects what a recorded clip offers: where the victim is on screen, real flicks, the muzzle flash, and when the
+scope comes off after a kill, for the effect on scoped kills (edit.scope()).
 The server decides which transitions fit two clips and works out their geometry (the plan's "steps"); blend() draws
 them here. The preview has its own blend() in ui/app/utils/preview.js.
 """
@@ -18,14 +19,13 @@ W, H, FPS = 1920, 1080, 60
 FOCAL = 720  # pixels, CS2's view without a scope at 1080p
 CENTRE = np.array([W / 2, H / 2])
 BODY, EYES, DUCK = 72, 64, 18  # game units: player height, eye height, how much lower when crouching
-LENS = 432  # radius of the scope picture
 SPREAD = 32  # the outline picture runs from black to white over this many pixels
 
-VERSION = 4  # of what study() and edit.make_preview() write: raise it when that changes, and every clip is prepared again
-MOVES = {"scope": "Through the scope", "portal": "Victim portal", "dive": "Target dive", "radar": "Map flight",
+VERSION = 5  # of what study() and edit.make_preview() write: raise it when that changes, and every clip is prepared again
+MOVES = {"portal": "Victim portal", "dive": "Target dive", "radar": "Map flight",
          "flick": "Flick-through", "gun": "Gun stays", "burn": "Muzzle burn"}
 DIVE_IN = 0.7  # seconds before the first kill at which a dive comes out of the victim
-HOLD = ("gun", "portal", "scope", "burn")  # the old clip plays on until its kill is SHOWN, then stands still
+HOLD = ("gun", "portal", "burn")  # the old clip plays on until its kill is SHOWN, then stands still
 # Seconds from a kill until its message is in the picture (measured: it starts to fade in after 0.06 to 0.1). Standing
 # still at the kill itself showed the shot, but not that it hit. preview.js has the same.
 SHOWN = 0.15
@@ -33,6 +33,8 @@ SHOWN = 0.15
 # shortcut: fits this machine's viewmodel settings, other ones need other numbers
 GUN_AREA = np.array([(900, 1080), (1060, 560), (1300, 540), (1600, 640), (1870, 900), (1870, 1080)])
 GUN_POINTS = np.array([(1330, 900), (1560, 1010), (1250, 1020)])
+SNIPERS = ("AWP", "SSG 08", "SCAR-20", "G3SG1")  # the guns whose scope is a round lens in a black picture
+SCOPE_OFF = 32  # ticks after a kill in which its scope has to come off: an AWP's does right after the shot
 
 
 # --- What a clip offers ---------------------------------------------------
@@ -67,6 +69,14 @@ def facts(clip, states, player):
                 found.append([round(v, 3) for v in (when(t), *place)])
         return found
 
+    def unscoped(kill):
+        """When the scope this kill was made through comes off, or None: made without one, or it stays up."""
+        for t in range(kill - 5, kill + SCOPE_OFF):
+            if t - 1 in me and t in me and me[t - 1]["is scoping"] and not me[t]["is scoping"]:
+                through = t <= kill or kill in me and me[kill]["is scoping"]  # not one put up only after the kill
+                return round(when(t), 3) if through and me[t - 1]["weapon"] in SNIPERS else None
+        return None
+
     flicks = []  # (seconds, degrees per second), positive is to the left
     for t in me:
         if t - 3 in me and t + 3 in me and not me[t]["is scoping"]:
@@ -82,6 +92,7 @@ def facts(clip, states, player):
         "last": aim(victims[-1], last - 6, last + 40), "first": early,
         "ahead": bool(ahead) and all(0.3 * W < x < 0.7 * W and 0 < y < H for _, x, y, _ in ahead),
         "scoped": any(me[t]["is scoping"] for t in range(last - 6, last) if t in me),
+        "unscopes": [unscoped(kill) for kill in clip["kills"]],
         "leave": fastest([f for f in flicks if when(last) + 0.2 < f[0] < when(clip["end"]) - 0.25]),
         "enter": fastest([f for f in flicks if 0.3 < f[0] < when(first) - 0.4]),
         # the gun in hand, and the one held when a transition could come in
@@ -176,6 +187,17 @@ def frame_at(video, seconds):
     return video.read()[1]
 
 
+def scope_gone(video, at):
+    """The second of a recording at which the scope is off the picture, looked for around the one the demo says: a frame
+    early, the effect would enlarge the scope itself. It is black left of the lens for as long as it is there."""
+    first = max(round((at - 0.1) * csdm.FPS), 0)
+    video.set(cv2.CAP_PROP_POS_FRAMES, first)
+    black = [frame is not None and (frame[:, :480].max(axis=2) < 40).mean() > 0.97
+             for _, frame in (video.read() for _ in range(round(0.35 * csdm.FPS)))]
+    gone = next((i for i in range(1, len(black)) if black[i - 1] and not black[i]), None)
+    return at if gone is None else round((first + gone) / csdm.FPS + 0.0005, 4)  # just inside that frame
+
+
 def study(clip, states, player, out):
     """Write what a clip offers to {out}.json, and the pictures it needs next to it."""
     found = {"version": VERSION, **facts(clip, states, player), "outline": None, "flash": False, "cutout": False,
@@ -184,6 +206,7 @@ def study(clip, states, player, out):
     video = cv2.VideoCapture(str(clip["clip"]))
     image = frame_at(video, kill + SHOWN)  # the picture a transition holds, so masks fit it
     if image is not None and image.shape == (H, W, 3):
+        found["unscopes"] = [off and scope_gone(video, off) for off in found["unscopes"]]
         tone = image[:H // 2].mean(axis=(0, 1))[::-1]  # the colour of the air around here
         found["tone"] = [round(float(t), 3) for t in tone / max(tone.max(), 1) * 0.68]
         place = next((a for a in found["last"] if a[0] >= kill + SHOWN - 0.01), None)
@@ -262,6 +285,15 @@ def added(red, green, blue):
     return to_yuv(red, green, blue) - np.array([16, 128, 128], np.float32)
 
 
+def through_scope(image, now, then):
+    """A clip's picture (1080p YUV with full colour) while its scope comes off: enlarged around the middle, in a round
+    lens with black around it. now, then: (how much larger, the lens's radius) on this frame and the next."""
+    middle = lambda size: np.array([[1 / size, 0, W / 2 * (1 - 1 / size)], [0, 1 / size, H / 2 * (1 - 1 / size)], [0, 0, 1]])
+    away = np.linalg.norm(grid() - CENTRE.astype(np.float32), axis=-1, keepdims=True)
+    lens = mix(warp(image, middle(now[0]), middle(then[0])), to_yuv(0, 0, 0), ease((away - now[1]) / 14 + 1))
+    return np.clip(lens, 0, 255).astype(np.uint8)
+
+
 def art(kind, clip_files, name):
     """The picture a transition needs besides the clips: an outline, a burn order or the map."""
     if kind == "radar":
@@ -291,10 +323,6 @@ def blend(kind, steps, k, a, b, picture=None, columns=(0, W), hold=0):
         there = ease((x - slid) / soft) if v[0] > 0 else ease((W + slid - x) / soft)
         world = mix(warp(b, now["b"], then["b"]), warp(a, now["a"], then["a"]), there)
         result = mix(world, a, gun * (1 - v[1]))
-    elif kind == "scope":
-        away = np.linalg.norm(grid() - CENTRE.astype(np.float32), axis=-1, keepdims=True)
-        lens = mix(warp(a, now["a"], then["a"]), warp(b, now["b"], then["b"]), v[1]) + v[2] * added(1, 1, 1)
-        result = mix(lens, to_yuv(0, 0, 0), ease((away - v[0] + 14) / 14))
     elif kind == "burn":
         gone = ease((picture.astype(np.float32)[..., None] / 255 - 1 + 1.1 * p) / 0.08)
         result = mix(a.astype(np.float32), b, gone) + (1 - np.abs(2 * gone - 1)) * (1 - p) * added(1.3, 0.8, 0.3)

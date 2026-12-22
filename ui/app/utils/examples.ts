@@ -5,12 +5,12 @@
 import { CUTS, type Look, type LookKey } from '~/utils/looks'
 
 const EFFECTS = ['shutter', 'zoom', 'shake', 'flash', 'sharpen', 'shots']
-const MOVES = ['scope', 'portal', 'dive', 'radar', 'flick', 'gun', 'burn']
+const MOVES = ['portal', 'dive', 'radar', 'flick', 'gun', 'burn']
 export const EXAMPLES = [
   'look-velocity', 'look-cinematic',
   ...['snap', 'glide', 'impact', 'rush', 'none'].map(t => `speed-${t}`),
   ...EFFECTS.map(e => `effect-${e}-on`), 'effect-color-off', 'effect-vignette-off',
-  ...[...EFFECTS, 'color', 'vignette', 'killfeed'].map(e => `pair-${e}`),  // before and after, for the setup window
+  ...[...EFFECTS, 'scope', 'color', 'vignette', 'killfeed'].map(e => `pair-${e}`),  // before and after, for the setup window
   'transitions-on', ...MOVES.map(m => `move-${m}`),
   ...['switch', 'replay', 'whole', 'pov'].map(s => `guncam-${s}`),
   ...CUTS.map(([c]) => `cut-${c}`),
