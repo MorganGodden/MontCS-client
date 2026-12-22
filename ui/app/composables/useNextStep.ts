@@ -66,7 +66,7 @@ export function useNextStep() {
     const spare = s.clips.filter((c: any) => c.captured && !c.recorded && !c.used && !c.failed), took = 30 * new Set(spare.map((c: any) => c.demo)).size + 6 * spare.reduce((t: number, c: any) => t + c.seconds, 0)
     return { ...n, kind: 'ready', kicker: `Ready to export · ${clock(d.seconds)}`, ready: true, sentence: true,
       more: spare.length ? { label: `Record ${plural(spare.length, 'more clip')}`, run: () => start(false, 'all') } : { label: 'Check for new matches', run: () => start(true, 'new') },
-      detail: all ? 'All of these clips are already in finished videos, but none of those are published. Try another song or look, or get new matches from the library.'
+      detail: all ? 'All of these clips are already in finished videos, but none of those are published. Try another song or preset, or get new matches from the library.'
         : 'It is ready. Play it through, then export it at the top. Change any underlined word, or click a clip below to change just that clip.'
           + (again ? ` ${again} of the ${d.shots.length} clips are also in finished videos you haven't published.` : '')
           + (spare.length ? ` ${spare.length === 1 ? 'One more clip is' : `${spare.length} more clips are`} not recorded yet: ${minutes(took)} in CS2, for this video or the next.` : '') }

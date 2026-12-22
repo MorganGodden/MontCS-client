@@ -4,8 +4,8 @@
 // in the timeline.
 import type { Action, Choice } from '~/utils/choices'
 
-const { state, draft, choice, selected, openWord, openStep, showIn, copying, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, move, leaveOut, setNever, addSpare, start, lookId, setLook } = useMontage()
-const looks = useLooks()
+const { state, draft, choice, selected, openWord, openStep, showIn, copying, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, move, leaveOut, setNever, addSpare, start, presetId, setPreset } = useMontage()
+const presets = usePresets()
 const next = useNextStep()
 const shell = '__TAURI_INTERNALS__' in window
 const CLIP_WORDS = ['into', 'camera', 'angle', 'big']
@@ -40,9 +40,9 @@ const song = computed(() => state.value?.songs.find((x: any) => x.id === draft.v
 const videoParts = computed<Part[]>(() => {
   const d = draft.value
   if (!d?.shots.length) return []
-  // the look comes after the clips, so any name reads: "A 1:04 cut of 12 clips in Velocity, set to Night Drive."
+  // the preset comes after the clips, so any name reads: "A 1:04 cut of 12 clips in Velocity, set to Night Drive."
   return [t('A '), w('length', clock(d.seconds), 'the length'), t(' cut of '), w('clips', plural(d.shots.length, 'clip'), 'the clips'),
-    t(' in '), w('look', looks.get(lookId())?.name ?? '', 'the look', ','), t(' set to '), w('song', songTitle(song.value?.name ?? ''), 'the song', '.')]
+    t(' in '), w('preset', presets.get(presetId())?.name ?? '', 'the preset', ','), t(' set to '), w('song', songTitle(song.value?.name ?? ''), 'the song', '.')]
 })
 
 // --- The clicked clip. A replay goes with its clip; the clip that has a replay is filmed in the replay.
@@ -96,10 +96,10 @@ const panel = computed<Panel | null>(() => {
         ...s.lengths.filter((x: number) => x !== standard).map((x: number) => ({ value: x, label: lengthName(x) }))],
       pick: v => setLength(v === 'default' ? null : v), footer: { label: 'Change your default in Settings', run: () => { openStep.value = 'settings' } },
     }
-    case 'look': return {
-      legend: 'Look, for this video', name: 'look', value: lookId(),
-      items: looks.all.value.map(({ id, look, own }) => ({ value: id, label: look.name, montcs: !own, desc: `${id === looks.defaultId.value ? 'Your default. ' : ''}${summary(look)}.` })),
-      pick: v => setLook(v === looks.defaultId.value ? null : v), footer: { label: 'Your looks', run: () => { openStep.value = 'looks' } },
+    case 'preset': return {
+      legend: 'Preset, for this video', name: 'preset', value: presetId(),
+      items: presets.all.value.map(({ id, preset, own }) => ({ value: id, label: preset.name, montcs: !own, desc: `${id === presets.defaultId.value ? 'Your default. ' : ''}${summary(preset)}.` })),
+      pick: v => setPreset(v === presets.defaultId.value ? null : v), footer: { label: 'Your presets', run: () => { openStep.value = 'presets' } },
     }
     case 'clips': return {
       legend: `${plural(d.shots.length, 'clip')} in this video, ${spares.value.length} spare`, name: 'clips',

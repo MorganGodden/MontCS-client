@@ -3,8 +3,8 @@
 // pictures, data/examples/<name>.webp (sheet() in scripts/examples.py). Not a video: a player for each takes seconds to
 // start and 200 MB in WebKitGTK. Not an animated image: it plays those at the wrong speed. tags: what is written on it;
 // two make it a before above an after, or with `side` a before left of an after. still: stopped, all of a page's
-// together. sound: there is a video of it too, played once over it when asked for.
-const props = defineProps<{ name: string, label: string, still: boolean, tags?: string[], side?: boolean, sound?: boolean }>()
+// together. dim: it is switched off. sound: there is a video of it too, played once over it when asked for.
+const props = defineProps<{ name: string, label: string, still: boolean, tags?: string[], side?: boolean, sound?: boolean, dim?: boolean }>()
 const ROW = 10, RATE = 20  // pictures a row and a second, as the script makes them
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas'), player = useTemplateRef<HTMLVideoElement>('player')
 const missing = ref(false), hearing = ref(false)
@@ -46,7 +46,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="relative w-full overflow-hidden rounded-[4px] bg-black" :class="tags ? 'aspect-[8/9]' : 'aspect-video'">
-    <canvas v-show="!missing" ref="canvas" role="img" :aria-label="label" class="size-full" />
+    <canvas v-show="!missing" ref="canvas" role="img" :aria-label="label" class="size-full" :class="dim && 'opacity-45'" />
     <!-- not on this PC: a card in its place, never other footage -->
     <div v-if="missing" role="img" :aria-label="`${label} The example is not on this PC yet.`" class="absolute inset-0 grid place-items-center bg-elevated text-xs text-muted">Not on this PC yet</div>
     <video v-if="hearing" ref="player" :src="engineUrl(`/files/examples/${encodeURIComponent(name)}.mp4`)" :aria-label="label" autoplay playsinline class="absolute inset-0 size-full" @ended="hearing = false" @error="hearing = false" />

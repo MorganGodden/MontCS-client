@@ -9,7 +9,7 @@ run, these foundations, the signature, and the gold buttons that were tried (the
 earlier, denser "editor" pass is kept on the canvas for comparison. [What the move changed](#what-the-move-changed),
 at the end, lists what changed from the page before.
 
-Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-sentence) · [Looks](#looks) ·
+Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-sentence) · [Presets](#presets) ·
 [The setup window](#the-setup-window) · [The library](#the-library) · [Tokens](#tokens) · [The signature](#the-signature) · [Parts](#parts) ·
 [States](#states) · [Words](#words) ·
 [Accessibility](#accessibility) · [The axe check](#the-axe-check) · [Making a change](#making-a-change) ·
@@ -40,7 +40,7 @@ Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-
 
 | Region | Size | Element | Holds |
 |---|---|---|---|
-| Masthead | 72px high | `<header>`, the signature as the `<h1>` | the signature, "Video No. 4" in gold, Undo my changes · Library, Looks, Settings as text buttons · **Export video** |
+| Masthead | 72px high | `<header>`, the signature as the `<h1>` | the signature, "Video No. 4" in gold, Undo my changes · Library, Presets, Settings as text buttons · **Export video** |
 | Stage | the rest of the width | `<main>` | the picture(s), then one row: the figure caption, and play, time, volume, View |
 | Column | 440px wide | `<aside aria-label="Your video">`, scrolls on its own | the kicker, the sentence, its choices, the standfirst |
 | Timeline | 192px high, full width | `<section aria-labelledby>` | a 42px bar (count, how many clips have other game settings and "Record them again", Add a spare clip, Reset transitions, Key), the ruler, the Clips lane, the Song lane |
@@ -72,20 +72,20 @@ Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-
 
 | Surface | For | Never for |
 |---|---|---|
-| A page in the editor's place, under the masthead ([The library](#the-library)) | looking through what MontCS keeps: exports, clips, songs, matches | changing the video being edited |
-| Slideover (`USlideover`, 560px, serif title) | managing things: Looks, Settings | changing the video being edited |
+| A page in the editor's place, under the masthead ([The library](#the-library), [Presets](#presets)) | what needs room: looking through what MontCS keeps, and making presets | changing the video being edited |
+| Slideover (`USlideover`, 560px, serif title) | the app's own options: Settings | changing the video being edited |
 | Menu (`UDropdownMenu`) | options set rarely: View › Safe zones, Full screen | anything needed to finish a video |
 | Toast (`UToast`) | results: an export is done, an update is ready | errors that need an action (they go in the column) |
 | Small window (prompt, sign-in) | one question or one form: the signature, one sentence, one gold button | more than one task |
-| Medium window (setup, 960×640 down to 760×540) | setting the defaults for every video: the look, then the rest a step at a time, with examples ([The setup window](#the-setup-window)) | anything about one video |
+| Medium window (setup, 960×640 down to 760×540) | setting the defaults for every video: the preset, gone through a step at a time, then what is recorded, with examples ([The setup window](#the-setup-window)) | anything about one video |
 
 ## The sentence
 
 A video's settings come in two layers, one step further in, in the same column. Nobody sees more than they asked for.
 
 1. **The sentence.** The video in one sentence, in the serif. Each underlined word is a setting.
-   - The video: "A **1:04** cut of **12 clips** in **Velocity**, set to **Night Drive**." Length, clips, look,
-     song. The look comes after the clips, so that any look's name reads in it, the person's own too ("…in Night
+   - The video: "A **1:04** cut of **12 clips** in **Velocity**, set to **Night Drive**." Length, clips, preset,
+     song. The preset comes after the clips, so that any preset's name reads in it, the person's own too ("…in Night
      ops…").
    - A clip, once clicked in the timeline, gets its own headline and sentence: "Four kills with the M4A1-S, on
      Ancient, round 18." "It comes in with **a dissolve**, filmed **in first person**, with big kill messages
@@ -95,12 +95,12 @@ A video's settings come in two layers, one step further in, in the same column. 
    - One word is open at a time. Picking a choice applies it and closes the choices; Escape closes them too.
    - There are two to six choices, one line each, with at most one more line of description. A longer list of
      short choices (lengths, transitions) takes two columns.
-   - The list may end with one link further in: Speed, effects and transitions; Change your default in Settings;
+   - The list may end with one link further in: Your presets; Change your default in Settings;
      Open the library.
 
-Speed, effects, transitions made from your clips and formats are not set for one video: they are defaults, set in
-[the setup window](#the-setup-window). Options for the app, such as the default length and running in the background,
-are in Settings.
+Speed, effects and transitions made from your clips are not set one by one for a video: they are its
+[preset](#presets). The default length and the formats, which are for every video, and the app's own options, such as
+running in the background, are in Settings.
 
 Rules:
 
@@ -114,57 +114,77 @@ Rules:
   - in most videos: a word in a sentence;
   - rarely, or for one platform: a menu;
   - for every video, once: the setup window, or Settings for the app's own options;
-  - a set of settings people make, name and reuse: a look ([Looks](#looks)).
+  - how every video is made: in the preset ([Presets](#presets)).
 - A setting lives in one layer only. Never repeat a word's choices elsewhere in the column.
 
-## Looks
+## Presets
 
-A look is a video's speed, effects, transitions, gun cam, colour and sound, together and named. There are MontCS's
-two, **Velocity** and **Cinematic**, and as many of the person's own as they make.
+A preset is all a video is made with, together and named: speed, effects, transitions, gun cam, colour, light, detail,
+sound, and the killfeed on vertical. There are MontCS's two, **Velocity** and **Cinematic**, and as many of
+the person's own as they make. Outside it, and the same for every preset, are only the video length and the
+formats (Settings), the clips to capture, and how CS2 looks while it records (Game): the last two are about recordings,
+which all videos share. A new
+setting of the finished video goes into the preset, never beside it.
 
-- **MontCS's own:** Velocity and Cinematic carry the MontCS tag wherever looks are listed (the Looks slideover, the
-  look word's choices, the setup window's Look step): mono 10, caps, accent text on a Strong rule edge, so it reads
-  apart from IN THIS VIDEO (accent fill) and DEFAULT (Outline edge). Their names are reserved: no look of one's own
-  may take one, in any case or spacing. The name field then says "Velocity and Cinematic are MontCS's own looks. Give
+- **MontCS's own:** Velocity and Cinematic carry the MontCS tag wherever presets are listed (the Presets page, the
+  preset word's choices, the setup window's Preset step): mono 10, caps, accent text on a Strong rule edge, so it reads
+  apart from IN THIS VIDEO (accent fill) and DEFAULT (Outline edge). Their names are reserved: none of one's own
+  may take one, in any case or spacing. The name field then says "Velocity and Cinematic are MontCS's own presets. Give
   yours another name." in Error, with `aria-invalid`, and nothing is kept until it changes. They are never renamed,
-  changed or deleted, only duplicated; the engine refuses a look of one's own under their names too.
-- **Where:** the look word in the video's sentence picks one for this video. Its choices are every look, each with a
-  one-line summary ("Snap speed · strong zoom · shake · white flashes · lively cuts · gun cam from the kill"); the
-  default one says "Your default.", and the link further in is "Your looks". The next video goes back to the default,
-  as with length.
-- **The Looks slideover** (masthead, "Looks") lists every look with a 16:9 swatch, its summary, and tags: IN THIS VIDEO
-  (accent) and DEFAULT (Outline edge). Each has Use in this video, Make default and Duplicate; the person's own also
-  Edit, Copy to share and Delete (in Error), all small outline buttons. "New look" (the outline button) copies the look this video uses. Deleting
-  asks first and says what stays ("Videos you made with it stay as they are"); what used the look gets Velocity.
-- **Names are their own:** no two looks share a name, in any case or spacing. The name field says why one cannot be
-  kept as it is typed, in Error under it with `aria-invalid`: "You have a look called Night ops already. Give this one
-  another name." A copy, a shared look or a look moved from before gets a free name by itself: "My look 2", "Velocity
+  changed or deleted, only duplicated; the engine refuses one of one's own under their names too.
+- **Where:** the preset word in the video's sentence picks one for this video. Its choices are every preset, each with a
+  one-line summary ("Snap speed · strong zoom · shake · white flashes · lively cuts · gun cam from the kill");
+  the default one says "Your default.", and the link further in is "Your presets". The next video goes back to the
+  default, as with length.
+- **The Presets page** (masthead, "Presets") takes the editor's place, as [the library](#the-library) does, and "Back to
+  your video" leaves it. Three columns that scroll on their own: every preset, 272px, the picked one with an accent edge
+  and `aria-current`, its tags and summary; its settings, 340 to 420px; and a picture of it, the still with the preset
+  drawn on it, as large as fits, 16:9, in the middle of what is left, always in view. The still is the moment of a kill,
+  so it shows the zoom and the white flash at their strongest too, and sharpening: whatever a picture can show is shown
+  on it. It is never a video: a setting that only a loop can show, because it moves or sounds (speed, shake, gunshots,
+  transitions, gun cam, motion blur, the killfeed), shows it in a small popover (272px, a pair 200px) over the control
+  pointed at or with the focus, or over its row (`UPopover`, hover, 350ms), with a caption under it. Under 1100px the first two are 200 and 310 to 360px, under 900px 150 and 300
+  and the summaries go. It opens at the preset this video has.
+- **The actions** of the one picked are small outline buttons over its settings: Use in this video, Make default,
+  Duplicate, and for the person's own Copy to share and Delete (in Error). "New preset", beside the headline, copies the
+  one picked. Deleting asks first and says what stays ("Videos you made with it stay as they are"); what used it gets
+  Velocity. MontCS's own show every setting too, turned off, under a line that says to duplicate them.
+- **Names are their own:** no two presets share a name, in any case or spacing. The name field says why one cannot be
+  kept as it is typed, in Error under it with `aria-invalid`: "You have a preset called Night ops already. Give this one
+  another name." A copy, a shared preset or one moved from before gets a free name by itself: "My preset 2", "Velocity
   (yours)".
-- **Sharing:** "Copy to share" puts a look on the clipboard as a code (its name and settings as JSON, marked
-  `"montcs": "look"`), and a toast says how the other person adds it. "Add a look someone shared", under New look,
-  opens a field to paste one into and an "Add look" outline button; a code that cannot be read says so in Error, and
-  one that can becomes one of the person's own.
-- **The look editor** (`LookEditor`) shows every setting in groups with a kicker legend and a rule: Time (speed), On
-  the kill (zoom, shake, white flash), Cuts (between clips, into the drop, how often each transition from clips is
-  used), Gun cam (on the drop), Picture (contrast, saturation, cool and warm, motion blur, sharpening, dark corners),
-  Sound (gunshots). One row each, 116px for the label: a native range with its value in mono on the right, a native
-  select, toggle buttons (`aria-pressed`, at least one on), or a pair of radios. Values read as people read them:
-  "9%", "Off", "+8%", "14 px". Changes save as they are made; the name is a serif input with an accent underline.
-  Above it, the example for the setting being changed plays ([The setup window](#the-setup-window)), with a one-line
-  caption: "Zoom: 6%, in My look." Colour, warmth and corners are drawn over an example without them (close, not
-  exact); everything else has an example of its own.
-- **Kept with the library:** the person's own looks and the default look are kept by the engine in `data/looks.json`
+- **Sharing:** "Copy to share" puts a preset on the clipboard as a code (its name and settings as JSON, marked
+  `"montcs": "preset"`), and a toast says how the other person adds it. "Add a shared preset", beside the headline,
+  opens a field under it to paste one into; a code that cannot be read says so in Error, and one that can becomes one of
+  the person's own.
+- **The preset editor** (`PresetEditor`) shows every setting in groups with a kicker legend and a rule: Time (speed), On
+  the kill (zoom, shake, white flash, gunshots), Transitions (from your clips, how often each of them, the ordinary ones
+  between them, into the drop), Gun cam (on the drop), Colour (brightness, contrast, saturation, cool and warm, faded
+  blacks), Light (glow, shine, dark corners), Detail (clarity, sharpening, motion blur), Vertical videos
+  (killfeed). One row each, 116px for the label: a native range with its value in mono on the right, a native
+  select, toggle buttons (`aria-pressed`; the last ordinary transition stays on; a line under the transitions from clips says when the speed
+  rules most of them out), or a pair of radios.
+  Values read as people read them: "9%", "Off", "+8%", "14 px". Changes save as they are made; the name is a serif input
+  with an accent underline.
+- **In the setup window its example** (`PresetExample`) is of the setting being changed, or the option of it ("moves:scope"), with a one-line
+  caption: "Zoom: 6%, in My preset." For zoom, white flash, Colour, Light, clarity and sharpening, and before a setting is picked, it is one
+  still picture with the whole preset drawn on it as it is set (`PresetStill`), as an export has it; everything else has
+  an example loop of its own.
+- **Before and after:** a click on the example shows the clip without any of the preset, under a BEFORE tag; another
+  click, or the pointer or the focus leaving it, brings the preset back. A line over the picture says so while it is
+  pointed at or focused. It is a toggle button under the example's own (`aria-pressed`, "Show before"). The killfeed's
+  example shows both already, so it has none.
+- **Kept with the library:** the person's own presets and the default one are kept by the engine in `data/looks.json`
   (`GET` and `PUT /looks`, checked by `check_looks` in `edit.py`), so they last as long as their clips and videos. The
-  page shows a change at once and keeps it a moment later; looks the page kept before move there the first time.
-- **In the code:** `utils/looks.ts` (the settings, sharing), `composables/useLooks.ts` (the person's own, kept through
-  the engine), `LooksPanel.vue`, `LookEditor.vue`. The engine reports MontCS's two (`LOOKS` in `edit.py`); the server
-  turns a look of one's own into a preset (`look_preset`), and the setup window's switches apply on top of any look.
+  page shows a change at once and keeps it a moment later; what the page kept before moves there the first time.
+- **In the code:** `utils/presets.ts` (the settings, sharing), `composables/usePresets.ts` (the person's own, kept through
+  the engine), `PresetsPage.vue`, `PresetEditor.vue`. The engine and the server call a preset a look (the README says why).
 
 ## The setup window
 
 The medium window the shell opens once this PC is signed in, in place of the main window, until the person finishes or
 closes it; Settings › "Set them up again" opens it again. It sets the defaults for every video, one step after another:
-Look, Speed, Effects, Transitions, Gun cam, Game, Clips, Finish. There is no short way through and nothing to skip.
+Preset, Speed, Effects, Transitions, Gun cam, Game, Clips, Finish. There is no short way through and nothing to skip.
 
 - **Layout** (960×640 down to 760×540, see [Window sizes](#window-sizes)): a 56px header (the signature at 120 as the
   `<h1>`, the kicker "Your defaults", and the steps as text buttons on the right, the current one in gold with a 2px accent
@@ -173,26 +193,28 @@ Look, Speed, Effects, Transitions, Gun cam, Game, Clips, Finish. There is no sho
   the space allows, with one line under it: "FIG. 3" in mono and a serif italic caption. Nothing else on the right.
   Effects and Transitions take the whole width instead, with an example over each option (transitions four in a row, three under
   860px); Clips does too, with no examples. A 60px footer: the back button, the gold button last.
-- **The steps:** "Pick a look for your videos." (Velocity, Cinematic and Your own), then Speed, Effects, Transitions and
-  Gun cam, for a look of one's own too: they apply on top of it. "Next: Speed" goes on, Back goes
+- **The steps:** "Pick a preset for your videos." (Velocity, Cinematic and Your own), then Speed, Effects, Transitions and
+  Gun cam, which change that preset. One of MontCS's own stays as it is: the first change makes it a preset of the
+  person's own, "My preset", and Finish says so and where to name it. "Next: Speed" goes on, Back goes
   back, and the header goes to any step reached before. Finish says the choices as one sentence ("They use Velocity at
-  Snap speed, with all nine effects, all seven transitions made from your clips, and the gun cam on the drop. MontCS
+  Snap speed, with nine of twelve effects, all seven transitions made from your clips, and the gun cam on the drop. MontCS
   records every kind of clip, one of them headshots only, in max graphics with soft depth of field."), each word a way back to its step, then the Formats (Vertical,
-  Landscape) as checkboxes, at least one picked, and has **Open MontCS**.
-- **Effects** shows every effect at once, each as a before and an after in one loop, on cards at least 280px wide, so that
+  Landscape), which Settings has too, as checkboxes, at least one picked, and has **Open MontCS**.
+- **Effects** shows every effect at once, also those the preset does not have (their picture dimmed, not its tags).
+  Ticked, one comes on as it was, as strong as in Velocity, or at half strength. Each is a before and an after in one loop, on cards at least 280px wide, so that
   both fit on the screen at once, with a line under the name saying what to look for. At full speed and under the others most effects cannot be seen, so each is
-  shown by itself and in the way that brings it out, never stronger than in Velocity: zoom, shake and flash on a still, 5
+  shown by itself and in the way that brings it out, never stronger than in Velocity (or at half strength where Velocity has none): zoom, shake and flash on a still, 5
   to 8 times slower, with fixed lines to see the movement against; motion blur frame by frame; gunshots drawn as their
-  sound. Before is above after, but for colour and sharpening, where a line sweeps over one picture.
+  sound. Before is above after, but for colour, glow, shine, clarity and sharpening, where a line sweeps over one picture.
   **Transitions** shows every transition at once. One that is unticked dims its example. **Gun cam** shows only gun cam
   footage, and only first person once "First person only" is picked.
-- **Game** is how CS2 looks while it records (`GameChoices`): graphics, the gun, depth of field as radios, glow as a
-  checkbox, under mono legends. The example is CS2 itself with only the choice touched last, and the caption
+- **Game** is how CS2 looks while it records (`GameChoices`): graphics, the gun and depth of field as radios,
+  under mono legends. The example is CS2 itself with only the choice touched last, and the caption
   names it. It says that clips recorded before stay as they are.
 - **Clips** is a list of the kinds of clips to record (2k, 3k, 4k, 5k, Smoke kill, Wallbang): a checkbox each, and at the end
   of its line a "Headshots only" switch, turned off with the kind. All are on at first, 2k with headshots only. At least one has to be picked to go on.
 - **Examples change only when something is picked.** Pointing at an option or scrolling never
-  changes or restarts one, here or in the look editor. Examples are short 16:9 loops of one sample clip (a
+  changes or restarts one, here or in the preset editor. Examples are short 16:9 loops of one sample clip (a
   transition it does not offer uses another that does), rendered by MontCS
   itself (`utils/examples.ts` names them, `scripts/examples.py` makes them; they are files in `data/examples`). One that is missing shows a card that says
   "Not on this PC yet", never other footage. They play silently and by themselves, with a pause button (Lucide, with a
@@ -210,9 +232,8 @@ Look, Speed, Effects, Transitions, Gun cam, Game, Clips, Finish. There is no sho
   motion), while the beats and the number fade out and back. A playhead follows the example; pointing at the curve
   reads it ("0:02.8 · 1.1×"). The `<svg>` is named with a summary of the curve. The curve is edit.py's `speeds()`
   (`utils/speed.ts`), from the timings the engine reports.
-- **Saving:** nothing is kept until "Open MontCS": then the look becomes the default (a look of one's own is kept
-  first; if it cannot be, a toast says why and the window stays), and the speed, effects,
-  transitions and formats are kept by the page (`localStorage`, `look`). The kinds of clips go to the engine (`data/capture.json`). Closing the window changes nothing. Either way the shell shows the main window, and its page takes the defaults.
+- **Saving:** nothing is kept until "Open MontCS": then the preset becomes the default (one of one's own is kept
+  first; if it cannot be, a toast says why and the window stays). The kinds of clips go to the engine (`data/capture.json`). Closing the window changes nothing. Either way the shell shows the main window, and its page takes the defaults.
 
 ## The library
 
@@ -295,7 +316,7 @@ on it at 10.27) by default. It is used only for:
 - progress;
 - "now" tags (REC, DROP);
 - radio and checkbox fills;
-- the MontCS tag's text, on MontCS's own looks;
+- the MontCS tag's text, on MontCS's own presets;
 - "Video No." in the masthead.
 
 Words in a sentence are underlined in a dark gold (`--color-underline`, #8a7445); the open word is italic and its
@@ -430,7 +451,7 @@ Use Nuxt UI components in these variants. Shared `ui` presets go in `ui/app/app.
 |---|---|---|---|
 | Gold button | `GoldButton` (a native `<button>` with `.gold-edge`); `large` in the column | the gold edge, gold text, 40 high in the masthead, 44 in the column | the one next step. A verb and its object: "Export video", "Find song" |
 | Outline button | `UButton variant="outline"` | Outline edge, 40; small (28 to 32) in rows and toolbars; Error text to delete | every action but the one next step: Done, Use in this video, Remove clip. It is the default `UButton` (`app.config.ts`) |
-| Back button | `BackButton` (`UButton color="primary" variant="soft"`, Lucide arrow-left) | gold text on a gold tint | the one way back, at the top of what it leaves or first in a footer. It says where to: "Back to all looks" |
+| Back button | `BackButton` (`UButton color="primary" variant="soft"`, Lucide arrow-left) | gold text on a gold tint | the one way back, at the top of what it leaves or first in a footer. It says where to: "Back to your video" |
 | Text button | `UButton variant="link"` | muted; paper on hover | only the masthead's places: Library, Looks, Settings |
 | Word | a `<button>` in the sentence | underlined in dark gold; italic, with the accent underline, while open | a setting ([The sentence](#the-sentence)) |
 | Choices | `WordChoices`: native radios (or action buttons) in a `fieldset` with a kicker `legend` | a gold rule above, gold radios, rows that light on hover | under the sentence |
@@ -508,7 +529,7 @@ WCAG 2.2 AA:
 - **Names.**
   - Every control has a visible label or an `aria-label`. An accessible name starts with, or contains, the
     control's visible text (2.5.3).
-  - A word's name is the word, then what it changes: "Velocity: the look. Change it". It has `aria-expanded`, and,
+  - A word's name is the word, then what it changes: "Velocity: the preset. Change it". It has `aria-expanded`, and,
     while its choices are open, `aria-controls` pointing at them.
   - Choices are native radios in a `fieldset` with a `legend`.
   - Menus have names.
@@ -534,13 +555,14 @@ Every pull request and push to `main` that touches `ui/` runs axe-core over the 
 (`.github/workflows/ui.yml`), and fails on any violation. Hosted runners can do this: it needs no GPU, unlike the
 engine's tests.
 
+- **What it does** is checked on the way too: what the presets page, the setup window and the move of older defaults send to the engine.
 - **What runs:** `ui/a11y/check.mjs`, with Playwright's Chromium and `axe-core`, against `ui/.output/public`.
   - A stand-in engine, `ui/a11y/engine.py` (Python's standard library only), serves the page and fixed scenarios:
     first run, no matches, recording, not enough clips, ready, signed out. Its drafts take their clips from
     `testdata/plans.json`, and its songs are generated tones.
   - A stub of the Tauri bridge answers `engine`, `settings` and the window label, so the prompt and sign-in windows
     are checked too. Motion is reduced, so nothing is caught mid-animation, except in the one state that checks the WebGL signature.
-- **States checked (80):**
+- **States checked (89):**
   - first run; no matches yet; recording; not enough clips; ready;
   - each word of the video's sentence with its choices open;
   - a clip's sentence, and each of its words open; a transition seam;
@@ -550,12 +572,12 @@ engine's tests.
   - a clip that is never used; one recorded with other game settings;
   - the library: exports, one from before its details were kept, clips, the clips to capture, filtered, filtered to none, a recording that cannot be
     played, one that cannot be read, a clip that is not recorded, a match opened by its link, songs; empty; and in the smallest window;
-  - each slideover (Looks, Settings); editing a look of one's own, a setting of it picked, a name
-    MontCS keeps, the look word's choices with one, adding a shared look, and one that cannot be read;
+  - the Settings slideover, and with both formats; the presets: one of MontCS's, one of one's own, glow, a loop in a popover, its before, a transition left out, no speed changes, the killfeed, a
+    name MontCS keeps, adding a shared one, one that cannot be read, and in the smallest window; the preset word's choices;
   - ready, a seam and first run in the smallest window (720×560);
   - the sign-in window, alone and with an error; the prompt window;
-  - the setup window: the look, a look of one's own (with a setting picked, a name MontCS keeps, and its Speed step),
-    each step, another speed, other game settings, no kind of clip picked, one for headshots only; the look, Speed, Effects, Game and Clips in its smallest size (760×540);
+  - the setup window: the preset, one of one's own (with a setting picked, a name MontCS keeps, and its Speed step),
+    each step, another speed, other game settings, no kind of clip picked, one for headshots only; the preset, Speed, Effects, Game and Clips in its smallest size (760×540);
   - ready with motion, where the signature is the WebGL sticker.
 - **Rules:** tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` and `best-practice`. A violation fails the
   job. "Needs review" results are listed at the end of the log for a person to check; they do not fail it. Most are
@@ -605,7 +627,7 @@ engine's tests.
 | The summary sentence of buttons, each opening a slideover | the sentence, each word opening its choices under it; a clip gets its own sentence |
 | The next-step heading at 40px, and its button | the kicker, the sentence or headline and the standfirst in the column; Export video and Undo my changes in the masthead |
 | The clip popover | the clip's sentence in the column ("Back to the whole video"); a seam opens its "Comes in" word |
-| Look's slideover (style, speed, effects, transitions, formats) | the look word (style); everything else in the setup window, opened again from Settings |
+| Look's slideover (style, speed, effects, transitions, formats) | the preset word, and all of them on the Presets page; the formats in Settings |
 | The timeline in a bordered, padded card, inside a bordered, padded footer | a docked region, edge to edge, split by one rule |
 | The waveform of the whole song over the clips | the Song lane in video time; dragging it moves the drop |
 | The "Show what TikTok covers" switch under the preview | View › Safe zones: Off, TikTok, YouTube Shorts (coming later) |

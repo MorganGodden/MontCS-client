@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
-const { state, openStep, connect, offerUpdate, refresh, take, takeDefaults } = useMontage()
+const { state, openStep, paged, connect, offerUpdate, refresh, take, takeDefaults } = useMontage()
 // The shell also opens this page in windows of their own: one asks, after CS2 closes, whether to record highlights
 // (label "prompt"), one takes the license key while this PC is not signed in ("sign-in"), and one sets the defaults
 // for the first time, or again from Settings ("setup").
@@ -11,18 +11,9 @@ const label = (() => { try { return getCurrentWindow().label } catch { return 'm
 const shell = '__TAURI_INTERNALS__' in window  // not in a plain browser: there the key is entered in the column
 const over = ref(false)  // files are being dragged over the page
 
-// The slideovers the masthead opens, one at a time: for managing things, never for changing the video. The library is a page.
-const panels = computed(() => {
-  if (!state.value) return {} as Record<string, { title: string, now: string }>
-  return {
-    looks: { title: 'Looks', now: 'A look sets the speed, the effects, the cuts, the gun cam, the colour and the sound.' },
-    settings: { title: 'Settings', now: 'How long videos are, MontCS in the background, and your account' },
-  } as Record<string, { title: string, now: string }>
-})
-const panel = computed(() => openStep.value ? panels.value[openStep.value] : undefined)
-const open = computed({ get: () => !!panel.value, set: (v: boolean) => { if (!v) openStep.value = undefined } })
-
-const library = computed(() => openStep.value === 'library' && Boolean(state.value))
+// The masthead opens the library and the presets as pages in the editor's place, and the settings as a slideover.
+const settings = computed({ get: () => openStep.value === 'settings' && Boolean(state.value), set: (v: boolean) => { if (!v) openStep.value = undefined } })
+const page = computed(() => paged.value && Boolean(state.value))
 
 const hasFiles = (e: DragEvent) => e.dataTransfer!.types.includes('Files')
 function dragOver(e: DragEvent) { if (hasFiles(e)) { e.preventDefault(); over.value = true } }
@@ -43,7 +34,7 @@ onMounted(async () => {
   if (shell) await listen('setup-done', () => takeDefaults())
   for (const [name, fn] of [['dragover', dragOver], ['dragleave', dragLeave], ['drop', dropFiles]] as const) addEventListener(name, fn as any)
   await connect()
-  await loadLooks().catch(() => {})  // before the first plan, which asks for the default look
+  await loadPresets().catch(() => {})  // before the first plan, which asks for the default one
   refresh(); timer = setInterval(tick, 1000)
   document.addEventListener('visibilitychange', visible)
   offerUpdate()
@@ -60,20 +51,20 @@ onUnmounted(() => { clearInterval(timer); document.removeEventListener('visibili
     <!-- The editor (DESIGN.md, Layout): the masthead; the stage and the column; the timeline, docked. -->
     <div v-else class="flex h-dvh flex-col" :class="{ 'outline-2 -outline-offset-8 outline-dashed outline-primary': over }">
       <MastHead />
-      <LibraryPage v-if="library" />
+      <LibraryPage v-if="page && openStep === 'library'" />
+      <PresetsPage v-else-if="page" />
       <!-- hidden, not gone: the preview draws on the stage's canvases -->
-      <div v-show="!library" class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_440px] grid-rows-[minmax(0,1fr)] max-[1100px]:grid-cols-[minmax(0,1fr)_360px] max-[860px]:grid-cols-[minmax(0,1fr)_312px]">
+      <div v-show="!page" class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_440px] grid-rows-[minmax(0,1fr)] max-[1100px]:grid-cols-[minmax(0,1fr)_360px] max-[860px]:grid-cols-[minmax(0,1fr)_312px]">
         <StagePreview />
         <StoryColumn />
       </div>
-      <TimelineStrip v-show="!library" />
+      <TimelineStrip v-show="!page" />
       <USlideover
-        v-model:open="open" :title="panel?.title" :description="panel?.now"
+        v-model:open="settings" title="Settings" description="How long videos are and their formats, MontCS in the background, and your account"
         :ui="{ content: 'sm:max-w-[560px] bg-elevated', title: 'font-serif text-[30px] font-normal text-highlighted', description: 'text-[13px] text-muted' }"
       >
         <template #body>
-          <LooksPanel v-if="openStep === 'looks'" />
-          <StepSettings v-else-if="openStep === 'settings'" />
+          <StepSettings />
         </template>
       </USlideover>
     </div>

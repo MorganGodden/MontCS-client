@@ -1,15 +1,14 @@
-"""How CS2 looks while it records a clip: the graphics, the gun, depth of field and glow. It is in the footage for good,
+"""How CS2 looks while it records a clip: the graphics, the gun and depth of field. It is in the footage for good,
 so each recording keeps what it was made with, and counts as outdated once the person wants something else.
 
 CS Demo Manager's action file carries the console commands (csdm.inject). None of them are settings CS2 keeps, so nothing
 of the player's own changes. A demo has the player's view model in it: CS2 ignores the viewmodel_ commands there
 (tested), so a wider view is what puts the gun further away. It ignores its r_csgo_, bloom and fog ones too (tested: not
-even r_csgo_render_post_mirror_horizontal does anything), so the glow is drawn as the recording is encoded."""
+even r_csgo_render_post_mirror_horizontal does anything), so glow is part of a video's look instead (light() in edit.py)."""
 import math
 
 # The first of each is how CS2 is without any of this, and how every clip from before these settings was recorded.
-CHOICES = {"graphics": ("mine", "max"), "gun": ("mine", "further", "furthest", "hidden"), "dof": ("off", "soft", "strong"),
-           "glow": (False, True)}
+CHOICES = {"graphics": ("mine", "max"), "gun": ("mine", "further", "furthest", "hidden"), "dof": ("off", "soft", "strong")}
 DEFAULT = {k: v[0] for k, v in CHOICES.items()}
 FOV = {"further": 105, "furthest": 115}  # degrees across a 4:3 picture, as fov_cs_debug counts; CS2's own is 90
 # CS2's own highest preset (cfg/video_defaults_3.txt in its pak01)
@@ -71,16 +70,7 @@ def actions(settings, shot, states, player):
     return [{"cmd": c, "tick": start} for c in commands] + scoping
 
 
-def filters(settings, antialiased, size):
+def filters(antialiased):
     """What ffmpeg does to CS2's pictures before anything else, as the start of its -vf. antialiased: whether CS2 used MSAA,
     with which it writes red and blue the wrong way round."""
-    w, h = size
-    found = "colorchannelmixer=rr=0:rb=1:bb=0:br=1," if antialiased else ""
-    if settings["glow"]:
-        # what is brighter than 0.75, in its own colour, blurred at a quarter of the size and laid over the picture. Bright
-        # counts red most, then green: orange muzzle flashes glow, and Dust2's sand is not washed out (tuned by eye on both).
-        weigh, lift = ":".join(f"{c}r=0.5:{c}g=0.4:{c}b=0.1" for c in "rgb"), "'max(val-0.75*maxval,0)*4'"
-        found += (f"format=gbrp,split[a][b];[b]scale={w // 4}:{h // 4}:flags=area,split[c][d];"
-                  f"[d]colorchannelmixer={weigh},lutrgb=r={lift}:g={lift}:b={lift}[e];[c][e]blend=all_mode=multiply,"
-                  f"gblur=sigma={w / 274:g},scale={w}:{h}:flags=bicubic[f];[a][f]blend=all_mode=screen,")
-    return found
+    return "colorchannelmixer=rr=0:rb=1:bb=0:br=1," if antialiased else ""

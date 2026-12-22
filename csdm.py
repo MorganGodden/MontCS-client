@@ -369,7 +369,7 @@ def find_clips(match, me):
                 score += 6 * clutches[rnd]
             clips.append({"round": rnd, "start": max(1, first - LEAD), "end": end, "kills": [k["tick"] for k in g],
                           "feed": [[k["tick"], me in (k["killerSteamId"], k["victimSteamId"], k.get("assisterSteamId"))] for k in match["kills"]
-                                   if first - LEAD - OWN_FEED_LASTS * TICK < k["tick"] < end],
+                                   if first - LEAD - TICK < k["tick"] < end],  # measured: CS2 plays from a second before the recording, with an empty killfeed
                           "victims": [k["victimSteamId"] for k in g],
                           "score": round(score, 1), "tags": tags,
                           "weapons": list(dict.fromkeys(k["weaponName"] for k in g))})
@@ -392,15 +392,20 @@ def clip_path(demo, player, shot):
     return DATA / f"clips/{demo}_{player}_{shot['start']}_{shot['end']}{cam}.mp4"
 
 
+def known(kept):
+    """The game settings in a file, without those that are gone by now (glow: a look has it), and the defaults for the rest."""
+    found = json.loads(kept.read_text()) if kept.exists() else {}
+    return {k: found.get(k, default) for k, default in game.DEFAULT.items()}
+
+
 def game_settings():
     """How new recordings should look."""
-    return game.DEFAULT | (json.loads(GAME.read_text()) if GAME.exists() else {})
+    return known(GAME)
 
 
 def recorded_with(path):
     """The game settings a recording was made with, kept beside it. Those from before there were any have none."""
-    note = path.with_suffix(".json")
-    return game.DEFAULT | (json.loads(note.read_text()) if note.exists() else {})
+    return known(path.with_suffix(".json"))
 
 
 def batches(shots, budget_seconds):
@@ -473,7 +478,7 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
             "customExecutableLocation": shutil.which(FFMPEG), "videoContainer": "mp4",
             "videoCodec": "h264_nvenc", "audioCodec": "aac", "inputParameters": "",
             "outputParameters": "-preset p4 -tune hq -rc vbr -cq 17 -b:v 0 "
-                                f'-vf "{game.filters(settings, antialiased(settings), size)}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" '
+                                f'-vf "{game.filters(antialiased(settings))}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" '
                                 "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv"},
         # csdm strips # and // from this file, so no player names or original file names in here.
         "sequences": [{

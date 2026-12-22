@@ -20,6 +20,7 @@ import tempfile
 import threading
 import time
 import traceback
+from contextlib import suppress
 from datetime import datetime
 from functools import lru_cache
 from math import ceil
@@ -52,7 +53,7 @@ DATA = csdm.DATA
 DEMOS, MUSIC, OUT, PREVIEW = DATA / "demos", DATA / "music", DATA / "out", DATA / "preview"
 THUMBS = DATA / "thumbs"  # the library's pictures of recordings and finished videos, made when first asked for
 EXAMPLES = DATA / "examples"  # the setup window's example loops (ui/app/utils/examples.ts names them)
-LOOKS = DATA / "looks.json"  # the person's own looks and the default look, with the rest of their library
+LOOKS = DATA / "looks.json"  # the person's own presets and the default one (looks in here, see edit.LOOKS), with the rest of their library
 CAPTURE = DATA / "capture.json"  # which kinds of clips to record, as the setup window sets it
 NEVER = DATA / "never.json"  # the ids of clips the person never wants in a video
 SIZES = (10, 25, 50, 100)  # MB
@@ -271,21 +272,22 @@ def length_words(seconds):
 
 def choose(body):
     """Turn the person's choices into one video. Anything they left open (None) is decided here."""
-    off, style, song, drop = body.get("off") or [], body.get("style"), body.get("song"), body.get("drop")
+    style, song, drop, off = body.get("style"), body.get("song"), body.get("drop"), []
     if drop is not None and not isinstance(drop, int):
         raise ValueError("The drop has to be the start of a bar")
     seconds = body.get("seconds")  # how long the video should be at least; None: the planner's own minute
     if seconds is not None and (type(seconds) is not int or not edit.SHORTEST_VIDEO <= seconds <= edit.LONGEST_VIDEO):
         raise ValueError(f"A video can last {edit.SHORTEST_VIDEO} to {edit.LONGEST_VIDEO} seconds")
-    timing = body.get("timing")
-    if style not in (None, *edit.PRESETS) or timing not in (None, *edit.TIMINGS) or not set(off) <= {*edit.EFFECTS, *moves.MOVES}:
-        raise ValueError("Unknown style, timing or effect")
-    # a look of the person's own, as the look editor sets it; the server checks every value and makes it a preset
+    if style not in (None, *edit.PRESETS):
+        raise ValueError("Unknown preset")
+    # a preset of the person's own, as the page's editor sets it; the server checks what it gets of it
     look = body.get("look")
     if look is not None:
         if style:
-            raise ValueError("Ask for one of MontCS's looks or a look of your own, not both")
-        look = {k: v for k, v in edit.check_look(look).items() if k != "name"}
+            raise ValueError("Ask for one of MontCS's presets or one of your own, not both")
+        look = edit.check_look(look)
+        off = edit.look_off(look)
+        look = {k: v for k, v in look.items() if k not in {"name", *edit.CLIENT_KEYS}}
     if song:
         find_song(song)
     all_songs = {s["id"]: s for s in songs()}
@@ -305,7 +307,7 @@ def choose(body):
     usable = [c for c in library() if c["captured"] and not c["used"] and c["id"] not in left_out]
     # The planner is on the server: it gets what it reads of each clip (no files), the songs' beats and the choices.
     best = remote.plan({
-        "choice": {"song": song, "style": style, "timing": timing, "off": off, "drop": drop, "order": body.get("order"),
+        "choice": {"song": song, "style": style, "timing": None, "off": off, "drop": drop, "order": body.get("order"),
                    "cuts": cuts, "cams": cams, **({"seconds": seconds} if seconds else {}), **({"look": look} if look else {})},
         "clips": [{k: c[k] for k in PLAN_FIELDS} for c in usable],
         "songs": [{"id": s, "uses": all_songs[s]["uses"], "music": {k: read_beats(find_song(s))[k] for k in ("beats", "bars", "drop")}}
@@ -416,13 +418,23 @@ def bad_request(error):
     return jsonify(error=str(error)), 400
 
 
+def copies():
+    """When each video and picture the preview plays was made, so an open page drops the ones that are made again."""
+    found = {}
+    for f in PREVIEW.iterdir():
+        if f.suffix in (".mp4", ".png") and not f.name.endswith(".part.mp4"):
+            with suppress(FileNotFoundError):  # it can go at any moment
+                found[f.name] = f.stat().st_mtime
+    return found
+
+
 @app.get("/state")
 def state():
     clips = [{k: c[k] for k in ("id", "demo", "map", "date", "round", "kills", "weapons", "tags", "score", "used", "reused", "captured", "never")}
              | {"kills": len(c["kills"]), "seconds": (c["end"] - c["start"]) / csdm.TICK, "recorded": is_recorded(c), "file": c["clip"].name,
                 "made": c["clip"].stat().st_mtime if is_recorded(c) else None, "outdated": bool(outdated(c)),
                 "ready": fresh(PREVIEW / f"{c['id']}.mp4", c["clip"]), "failed": (c["id"], None) in broken} for c in library()]
-    return jsonify(clips=clips, matches=[{k: m[k] for k in m if k != "clips"} for m in matches()], songs=songs(),
+    return jsonify(clips=clips, copies=copies(), matches=[{k: m[k] for k in m if k != "clips"} for m in matches()], songs=songs(),
                    videos=[{k: v[k] for k in v if k != "made"} for v in videos()], jobs=[job_view(j) for j in jobs[-12:]], sizes=SIZES, effects=edit.EFFECTS, moves=moves.MOVES, ordinary=ORDINARY_NAMES,
                    shapes=edit.SHAPES, angles=guncam.NAMES, links=LINKS, licensed=remote.licensed(),
                    minimum=edit.MIN_SECONDS, maximum=edit.MAX_SECONDS, lengths=edit.LENGTHS, looks=edit.LOOKS, timings=edit.TIMINGS, capture=capture(), game=csdm.game_settings(),
@@ -441,7 +453,9 @@ def own_looks():
     """The person's own looks and the default look. kept: whether they were ever kept (before, the page had them)."""
     if not LOOKS.exists():
         return jsonify(looks={}, default=None, kept=False)
-    return jsonify(**json.loads(LOOKS.read_text()), kept=True)
+    kept = json.loads(LOOKS.read_text())
+    # checked: with settings added since. formats: presets had them for a while, and the page keeps them for all now
+    return jsonify(**edit.check_looks(kept), formats=kept["looks"].get(kept["default"], {}).get("formats"), kept=True)
 
 
 @app.put("/looks")
@@ -952,7 +966,7 @@ def recipe(best, body):
     start = line["start"]
     return {
         "look": edit.LOOKS[best["style"]] if best["style"] else edit.check_look(body["look"]),
-        "timing": best["preset"]["timing"], "off": body.get("off") or [], "minimum": best["minimum"],
+        "timing": best["preset"]["timing"], "minimum": best["minimum"],
         "song": {"name": (MUSIC / f"{song.stem}.name").read_text(), "start": start, "end": line["end"], "bpm": read_beats(song)["bpm"],
                  "drop": next((s["times"][1] for s in line["shots"] if s["drop"]), None)},  # its clip's first kill is on it
         "shots": [{"id": c["id"], "replay": bool(s["parent"]), "at": max(s["times"][0] - start, 0), "seconds": s["times"][-1] - s["times"][0],
@@ -964,7 +978,7 @@ def recipe(best, body):
 def look_name(body):
     """A look of the person's own by its name, as a video's file name can hold it."""
     name = (body.get("look") or {}).get("name") if isinstance(body.get("look"), dict) else None
-    return " ".join(re.sub(r"[^\w ()&'+-]", "", str(name or "")).split())[:40] or "Your own look"
+    return " ".join(re.sub(r"[^\w ()&'+-]", "", str(name or "")).split())[:40] or "Your own preset"
 
 
 def find_video(name):

@@ -2,12 +2,12 @@
 // The library's exports: every finished video, and how the one picked was made.
 const { state, shelf, showIn, api, act, refresh, download, clip, named, lengthName } = useMontage()
 const kinds = (v: any) => ['landscape', 'vertical'].filter(kind => `${v.name}-${kind}.mp4` in v.files)
-const look = (v: any) => v.look ?? state.value.looks[v.style]?.name ?? v.style ?? videoStyle(v)
+const preset = (v: any) => v.look ?? state.value.looks[v.style]?.name ?? v.style ?? videoStyle(v)
 const songOf = (v: any) => { const s = state.value.songs.find((x: any) => x.id === v.song); return s ? songTitle(s.name) : [] }
 const mapsOf = (v: any) => v.clips.flatMap((id: string) => { const c = clip(id); return c ? mapName(c.map) : [] })
 const newest = (a: any, b: any) => b.name.localeCompare(a.name)
-const { shown, tools } = useShelfList('exports', () => state.value.videos, v => [videoTitle(v), look(v), kinds(v), songOf(v), mapsOf(v)], [
-  { id: 'look', label: 'Look', all: 'All looks', of: look },
+const { shown, tools } = useShelfList('exports', () => state.value.videos, v => [videoTitle(v), preset(v), kinds(v), songOf(v), mapsOf(v)], [
+  { id: 'preset', label: 'Preset', all: 'All presets', of: preset },
   { id: 'format', label: 'Format', all: 'All formats', of: v => kinds(v).map(k => k.replace(/^./, x => x.toUpperCase())) },
   { id: 'song', label: 'Song', all: 'All songs', of: songOf },
   { id: 'map', label: 'Map', all: 'All maps', of: mapsOf },
@@ -53,7 +53,7 @@ const remove = (v: any) => act(async () => {
   await api('/videos/' + encodeURIComponent(v.name), { method: 'DELETE' }); await refresh()
 })
 
-// --- How it was made. Older videos kept only their clips, song, look and length; the oldest nothing.
+// --- How it was made. Older videos kept only their clips, song, preset and length; the oldest nothing.
 const made = computed(() => about.value?.made)
 const song = computed(() => {
   const v = picked.value, name = made.value?.song.name ?? state.value.songs.find((s: any) => s.id === v.song)?.name
@@ -61,16 +61,16 @@ const song = computed(() => {
 })
 const facts = computed<[string, string][]>(() => {
   const v = picked.value, m = made.value
-  const rows: [string, string][] = [['Look', look(v)], ['Song', song.value]]
+  const rows: [string, string][] = [['Preset', preset(v)], ['Song', song.value]]
   if (v.seconds) rows.push(['Length', moment(v.seconds)])
   if (!m) return rows
   if (m.minimum) rows.push(['Asked for', `At least ${lengthName(m.minimum).toLowerCase().replace(/^over /, '')}`])
   rows.push(['Song part', `${moment(m.song.start)} to ${moment(m.song.end)}, ${m.song.bpm} beats a minute`])
   if (m.song.drop != null) rows.push(['Drop', `${moment(m.song.drop)} in the song, ${moment(m.song.drop - m.song.start)} in the video`])
-  rows.push(['Turned off', m.off.map((e: string) => state.value.effects[e] ?? state.value.moves[e] ?? e).join(', ') || 'Nothing'])
+  if (m.off?.length) rows.push(['Turned off', m.off.map((e: string) => state.value.effects[e] ?? state.value.moves[e] ?? e).join(', ')])  // from before presets had everything
   return rows
 })
-/** The look as it was then: each setting, with the speed picked for this video. */
+/** The preset as it was then: each setting, with the speed picked for this video. */
 const settings = computed<[string, string][]>(() => {
   const m = made.value
   return m ? CONTROLS.map(c => [c.label, says(c, { ...m.look, speed: m.look.speed === 'none' ? 'none' : m.timing ?? m.look.speed })]) : []
@@ -103,7 +103,7 @@ const heading = 'mb-3 font-serif text-[22px] leading-tight text-highlighted'
         <button type="button" :aria-current="v.name === picked.name || undefined" class="group block w-full cursor-pointer rounded-[4px] text-start" @click="shelf.exports = v.name">
           <LibraryThumb :src="thumbUrl('out', `${v.name}-${kinds(v)[0]}.mp4`)" class="group-aria-[current]:ring-2 group-aria-[current]:ring-primary" />
           <span class="mt-2 block text-sm text-highlighted">{{ videoTitle(v) }}</span>
-          <span class="block text-[13px] text-muted">{{ [look(v), kinds(v).join(' and '), v.published && 'published'].filter(Boolean).join(', ') }}</span>
+          <span class="block text-[13px] text-muted">{{ [preset(v), kinds(v).join(' and '), v.published && 'published'].filter(Boolean).join(', ') }}</span>
           <span class="block font-mono text-xs text-dimmed">{{ [v.seconds && clock(v.seconds), v.clips.length && plural(v.clips.length, 'clip')].filter(Boolean).join(' · ') }}</span>
         </button>
       </li>
@@ -137,8 +137,8 @@ const heading = 'mb-3 font-serif text-[22px] leading-tight text-highlighted'
         <LibraryFacts :rows="facts" />
         <p v-if="about && !made" class="mt-3 text-[13px] text-muted">MontCS did not keep {{ picked.clips.length ? 'the rest' : 'its clips, its matches or the rest' }} yet when it made this one.</p>
       </section>
-      <section v-if="made" aria-labelledby="export-look" class="mt-7 border-t border-default pt-4">
-        <h4 id="export-look" :class="heading">The look, {{ made.look.name }}</h4>
+      <section v-if="made" aria-labelledby="export-preset" class="mt-7 border-t border-default pt-4">
+        <h4 id="export-preset" :class="heading">The preset, {{ made.look.name }}</h4>
         <LibraryFacts :rows="settings" />
       </section>
       <section v-if="matches.length" aria-labelledby="export-matches" class="mt-7 border-t border-default pt-4">

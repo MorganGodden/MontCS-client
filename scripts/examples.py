@@ -80,15 +80,15 @@ def loops():
     """name: (preset, what to show, format). Each differs from its neighbours in one thing."""
     velocity = lambda *off, **own: planner.preset_without("velocity", off, **own)
     plain = {**velocity(), "guncam": 0}
-    flat = velocity("color", "vignette")  # the look editor draws a look's colour and corners over this one
     made = {name: (preset, planned(preset), "landscape") for name, preset in (
         ("look-velocity", velocity()), ("look-cinematic", planner.preset_without("cinematic")))}
     made |= {f"speed-{t}": (velocity(timing=t), alone(velocity(timing=t)), "landscape") for t in edit.TIMINGS}
     made["speed-none"] = (velocity("speed"), alone(velocity("speed")), "landscape")
     for effect in ("shutter", "zoom", "shake", "flash", "sharpen", "shots"):
         made[f"effect-{effect}-on"] = (velocity(), alone(velocity()), "landscape")
-    for name in ("color-off", "vignette-off"):
-        made[f"effect-{name}"] = (flat, alone(flat), "landscape")
+    # the before of those, and of the look- ones: the clip with nothing done to it, but the speed for the first
+    none = velocity(*[e for e in edit.EFFECTS if e != "speed"]), velocity(*edit.EFFECTS)
+    made |= {"effect-none": (none[0], alone(none[0]), "landscape"), "look-none": (none[1], planned(none[1]), "landscape")}
     made["transitions-on"] = (plain, planned(plain, "portal", "slide"), "landscape")
     made |= {f"move-{m}": (plain, move(plain, m), "landscape") for m in moves.MOVES}
     made |= {f"cut-{c}": (plain, planned(plain, c), "landscape") for c in edit.ORDINARY}
@@ -151,7 +151,8 @@ def make(name, preset, shown, kind, silence):
 # --- Before and after ----------------------------------------------------
 # Most effects last a moment, or change every pixel a little: in a clip at full speed, under all the others, nobody sees
 # them. Each is shown alone, on the clip without any effect, in the way that brings it out. The effect itself is always
-# as strong as in an export of Velocity.
+# as strong as in an export of Velocity, or at half strength where Velocity has none.
+FLASH = KILLS[-1] + 0.02  # a moment with a muzzle flash, its light on the gun, sky and deep shadows
 
 def held(moment, seconds, hit, rate=0):
     """The clip standing still at this moment (or running at `rate` times real time), with a "kill" after `hit` seconds."""
@@ -179,6 +180,7 @@ def pairs():
         # a fast turn, as fast as Velocity skips dead time: its few frames, one after another
         "shutter": (held(0.22, 4 / 60, 2 / 60, rate=4.5), "landscape", 30, "", stacked, ""),
         "color": (held(0.02, 4, 2), "landscape", 1, "crop=960:1080:960:0,", wiped, ""),
+        **{e: (held(FLASH, 4, 2), "landscape", 1, "crop=960:1080:480:0,", wiped, "") for e in ("glow", "shine", "clarity")},
         "sharpen": (held(0.02, 4, 2), "landscape", 1, SHARP, wiped, ""),
         "shots": (whole, "landscape", 1, "", heard, ""),
         "vignette": (whole, "landscape", 1, "", stacked, ""),
@@ -218,7 +220,7 @@ def pair(effect, shown, kind, slow, part, way, lines, silence):
     off = planner.preset_without("velocity", [e for e in edit.EFFECTS if e not in keep])
     with tempfile.TemporaryDirectory(dir=app.DATA) as tmp:
         tmp = Path(tmp)
-        for k, preset in enumerate((off, {**off, effect: velocity[effect]})):
+        for k, preset in enumerate((off, {**off, effect: velocity[effect] or 0.5})):
             video, at, length = rendered(preset, shown, kind, silence, tmp / f"r{k}")
             video.rename(tmp / f"{k}.mp4")
         length = float(length)
@@ -233,7 +235,7 @@ def pair(effect, shown, kind, slow, part, way, lines, silence):
 # --- CS2 itself, recorded with each game setting (game.py) ----------------
 
 GAMES = {"plain": {}, "max": {"graphics": "max"}, "further": {"gun": "further"}, "furthest": {"gun": "furthest"}, "hidden": {"gun": "hidden"},
-         "soft": {"dof": "soft"}, "strong": {"dof": "strong"}, "glow": {"glow": True}}
+         "soft": {"dof": "soft"}, "strong": {"dof": "strong"}}
 
 
 def film(names):
@@ -265,6 +267,9 @@ if __name__ == "__main__":
     print(f"ui/app/utils/speed.ts draws its curve for KILLS = {np.round(KILLS, 3).tolist()}, END = {END:g}", flush=True)
     if games := [n for n in GAMES if f"game-{n}" in sys.argv[1:] or "game" in sys.argv[1:]]:
         film(games)
+    if not sys.argv[1:] or "still" in sys.argv[1:]:  # what the look editor draws a look on (LookStill.vue)
+        ffmpeg("-ss", FLASH, "-i", app.footage({**CLIP, "camera": None})[0], "-frames:v", 1, "-vf", "scale=-2:720:flags=lanczos", "-q:v", 2, app.EXAMPLES / "still.jpg")
+        print("still", flush=True)
     wanted = {n: loop for n, loop in loops().items() if not sys.argv[1:] or n in sys.argv[1:]}
     with tempfile.TemporaryDirectory(dir=app.DATA) as tmp, ThreadPoolExecutor(2) as pool:
         silence = Path(tmp) / "silence.wav"  # no song: only the gunshots are heard

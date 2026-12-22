@@ -145,9 +145,9 @@ def test_callout():
 
 def test_hide_feed():
     """Big kill messages replace CS2's killfeed: all of its rows go, while they are there, and nothing around them."""
-    found, = csdm.find_clips({"clutches": [], "kills": [kill(200, killer=MATE), kill(990, killer=MATE), kill(1000), kill(1050), kill(4000, killer=MATE)]}, ME)
+    found, = csdm.find_clips({"clutches": [], "kills": [kill(740, killer=MATE), kill(990, killer=MATE), kill(1000), kill(1050), kill(4000, killer=MATE)]}, ME)
     shot = {"feed": csdm.feed(found)}
-    assert [round(b - a, 3) for a, b in shot["feed"]] == [csdm.FEED_LASTS, csdm.OWN_FEED_LASTS, csdm.OWN_FEED_LASTS]  # the two far away are never in the picture
+    assert [round(b - a, 3) for a, b in shot["feed"]] == [csdm.FEED_LASTS, csdm.OWN_FEED_LASTS, csdm.OWN_FEED_LASTS]  # not those from just before and after the recording
     at = csdm.seconds(found, 1000)
     bottoms = [edit.feed_bottom(shot, at + d) for d in (-1, -0.1, 0.1, 1, 6, 9)]
     assert bottoms == [0, 220, 254, 288, 254, 0] and edit.feed_bottom({}, 1) == 0
@@ -158,6 +158,7 @@ def test_hide_feed():
     luma = raw[:edit.W * edit.H].reshape(edit.H, edit.W)
     luma[184:216, 1090:1642] = luma[218:250, 1200:1642] = 20
     assert edit.hide_feed(raw, 0) is raw and (edit.hide_feed(raw, 254) == 90).all()
+    assert (edit.hide_feed(raw, edit.feed_bottom({"feed": [[0, 1]] * 5}, 0)) == 90).sum() > 0.9 * raw.size  # five rows: as high as all above them
     luma[:170] = luma[260:] = np.arange(edit.W) % 200
     changed = np.argwhere(edit.hide_feed(raw, 254)[:edit.W * edit.H].reshape(edit.H, edit.W) != luma)
     assert changed[:, 0].min() >= 176 and changed[:, 0].max() < 254 and changed[:, 1].min() >= 1006 and changed[:, 1].max() < 1670
@@ -186,6 +187,18 @@ def test_callout_replaces_killfeed():
             assert seen(False, 0.5) == (True, False)
             assert seen(True, 0.5) == (False, True)
             assert seen(True, edit.CALLOUT + 0.1) == (False, False)  # nor does it come back after them
+            # CS2's own killfeed is only hidden on landscape, and only while the big one is there
+            hidden, hide = [], edit.hide_feed
+            edit.hide_feed = lambda raw, bottom: hidden.append(bottom) or hide(raw, bottom)
+            shot = {"times": [0, 1, 5], "source": [0, 1, 5], "length": 5, "emphasis": True, "feed": [[0, 5]]}
+            try:
+                for picture, vertical, want in ((image, True, 0), (image, False, 2), (np.full_like(image, 128), False, 0)):
+                    hidden.clear()
+                    edit.source_frames = lambda shot, preset, first, last: (picture for _ in range(last - first))
+                    edit.render_shot(shot, preset, 90, 92, Path(tmp) / "shot.mp4", vertical)
+                    assert hidden == [220] * want, (vertical, hidden)
+            finally:
+                edit.hide_feed = hide
     finally:
         edit.source_frames = frames
 
@@ -213,6 +226,31 @@ def test_preview_matches_render():
     out = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(cases), capture_output=True,
                          text=True, check=True).stdout
     assert float(out) < 1 / edit.SRC_FPS, out  # less than one recorded frame
+
+
+def test_renew():
+    """An open page loads the small copies that were made again, and only those."""
+    import app
+    keep = app.PREVIEW
+    with tempfile.TemporaryDirectory() as tmp:
+        app.PREVIEW = Path(tmp)
+        try:
+            for name in ("a.mp4", "a-gun.png", "b.mp4", "b.part.mp4", "a.m4a", "a.json"):
+                (Path(tmp) / name).touch()
+            assert sorted(app.copies()) == ["a-gun.png", "a.mp4", "b.mp4"]
+        finally:
+            app.PREVIEW = keep
+    script = (f"import {{Preview}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};" + """
+        const names = ['a.mp4', 'a.index.json', 'a.m4a', 'a-gun.png', 'b.mp4', 'b.index.json'], url = n => '/files/preview/' + n, closed = []
+        const p = Object.assign(Object.create(Preview.prototype), {line: {}, loads: 0, prefetch() { this.loads++ }, views: [{shown: url('a-gun.png')}],
+          files: new Map(names.map(n => [url(n), {}])), clips: new Map(['a', 'b'].map(id => [id, {close: () => closed.push(id)}]))})
+        const left = () => [names.filter(n => p.files.has(url(n))).join(), closed.join(), p.loads, p.views[0].shown !== null], out = []
+        for (const copies of [undefined, {'a.mp4': 1, 'a-gun.png': 1, 'b.mp4': 1}, {'a.mp4': 2, 'a-gun.png': 1}, {'a.mp4': 2, 'a-gun.png': 3, 'b.mp4': 2}]) { p.renew(copies); out.push(left()) }
+        console.log(JSON.stringify(out))""")
+    out = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    everything = "a.mp4,a.index.json,a.m4a,a-gun.png,b.mp4,b.index.json"
+    assert out == [[everything, "", 0, True], [everything, "", 0, True], ["a.m4a,a-gun.png,b.mp4,b.index.json", "a", 1, True],
+                   ["a.m4a", "a,b", 2, False]], out  # b was gone for a moment, and came back as another
 
 
 def test_killfeed():
@@ -257,6 +295,13 @@ def test_killfeed():
     plate(260, 400, 200)
     planes[2][129, (edit.FEED_RIGHT - 400) // 2:edit.FEED_RIGHT // 2] = 149
     assert len(edit.find_kills(planes[2])) == 2
+    # two long ones right below each other: neither is mirrored into the other's place on vertical
+    for plane, plain in zip(planes, (90, 128, 128)):
+        plane[:] = plain
+    plate(226, 500, 200)
+    plate(260, 430, 200)
+    luma = lumas(edit.with_killfeed(np.concatenate([p.ravel() for p in planes]), rows := [], True))
+    assert len(rows) == 2 and luma[:edit.H, :(edit.W + 608) // 2].min() == 90
 
 
 def test_hold():
@@ -557,6 +602,8 @@ def test_looks():
     import app
     for name, look in edit.LOOKS.items():
         preset = edit.PRESETS[name]
+        assert preset["grade"] == [look[k] for k in ("contrast", "saturation", "gamma", "tone", "fade")]
+        assert [look[k] for k in ("glow", "shine", "clarity")] == [preset[k] for k in ("glow", "shine", "clarity")]
         assert set(look) - {"name"} == edit.LOOK_KEYS and look["name"] == name.title() and edit.reserved(f" {name.upper()} ")
         assert (look["speed"], look["blur"], look["shots"], look["uses"]) == (preset["timing"], preset["shutter"], preset["shots"], preset["repeat"])
         assert (look["zoom"], look["shake"], look["flash"]) == (preset["zoom"], preset["shake"], preset["flash"])
@@ -572,8 +619,10 @@ def test_looks():
             app.choose(wrong)
             raise AssertionError(f"took {wrong!r}")
         except ValueError as error:
-            assert "look" in str(error)
-    assert app.look_name({"look": {"name": "Night/ops <1>"}}) == "Nightops 1" and app.look_name({}) == "Your own look"
+            assert "preset" in str(error)
+    assert app.look_name({"look": {"name": "Night/ops <1>"}}) == "Nightops 1" and app.look_name({}) == "Your own preset"
+    assert edit.look_off(edit.LOOKS["velocity"]) == []
+    assert edit.look_off({"moves": ["gun", "scope"], "killfeed": False}) == ["portal", "dive", "radar", "flick", "burn", "killfeed"]
 
 
 def test_keeping_looks():
@@ -581,8 +630,9 @@ def test_keeping_looks():
     import app
     mine = {**edit.LOOKS["velocity"], "name": " Night  ops ", "zoom": 0.12}
     assert edit.check_look(mine)["name"] == "Night ops" and "filter" not in edit.check_look({**mine, "filter": "x"})
-    assert edit.check_look({k: v for k, v in mine.items() if k != "gamma"})["gamma"] == 1.0  # shared without one
-    for wrong in ({"name": "CINEMATIC"}, {"name": " "}, {"zoom": 0.5}, {"zoom": True}, {"uses": 3}, {"cuts": []},
+    old = edit.check_look({k: v for k, v in mine.items() if k not in edit.ADDED})  # shared before there were these
+    assert {k: old[k] for k in edit.ADDED} == edit.ADDED and old["zoom"] == 0.12
+    for wrong in ({"name": "CINEMATIC"}, {"name": " "}, {"zoom": 0.5}, {"zoom": True}, {"glow": 2}, {"moves": ["cut"]}, {"moves": None}, {"killfeed": 1}, {"uses": 3}, {"cuts": []},
                   {"cuts": ["portal"]}, {"cuts": ["cut", "cut"]}, {"cuts": [{}]}, {"speed": "warp"}, {"guncam": "drone"}):
         try:
             edit.check_look({**mine, **wrong})
@@ -597,11 +647,17 @@ def test_keeping_looks():
             assert client.get(url, headers=host).get_json() == {"looks": {}, "default": None, "kept": False}
             kept = client.put(url, json={"looks": {"own-a1": mine}, "default": "own-a1"}, headers=host).get_json()
             assert kept["looks"]["own-a1"]["name"] == "Night ops" and kept["default"] == "own-a1" and kept["kept"]
-            assert client.get(url, headers=host).get_json() == kept
+            assert client.get(url, headers=host).get_json() == {**kept, "formats": None}
+            before = {"looks": {"own-a1": {k: v for k, v in kept["looks"]["own-a1"].items() if k not in ("glow", "moves")}}, "default": "own-a1"}
+            app.LOOKS.write_text(json.dumps(before))  # kept by an app from before glow: read with it, switched off
+            assert client.get(url, headers=host).get_json() == {**kept, "formats": None}
+            before["looks"]["own-a1"]["formats"] = ["landscape"]  # kept while presets had them: for the page to keep now
+            app.LOOKS.write_text(json.dumps(before))
+            assert client.get(url, headers=host).get_json() == {**kept, "formats": ["landscape"]}
             for wrong in ({"looks": {"own-a1": mine, "own-b2": {**mine, "name": "night OPS"}}, "default": "velocity"},  # the same name
                           {"looks": {"own-a1": mine}, "default": "own-zz"}, {"looks": {"../x": mine}, "default": "velocity"}, []):
                 assert client.put(url, json=wrong, headers=host).status_code == 400
-            assert client.get(url, headers=host).get_json() == kept  # nothing kept from those
+            assert client.get(url, headers=host).get_json() == {**kept, "formats": ["landscape"]}  # nothing kept from those
         finally:
             app.LOOKS = keep
 
@@ -662,6 +718,7 @@ def test_video_follows_capture():
     import app
     names = ("library", "songs", "find_song", "read_beats")
     keep, plan, sent = {n: getattr(app, n) for n in names}, app.remote.plan, []
+    choices = []
     clip = lambda i, captured: {**dict.fromkeys(app.PLAN_FIELDS, 0), "id": i, "used": False, "captured": captured}
     there = [clip("picked", True), clip("other kind", False)]
     app.library, app.songs = lambda: there, lambda: [{"id": "s", "name": "S", "uses": 0}]
@@ -669,13 +726,20 @@ def test_video_follows_capture():
 
     def answer(question):
         sent.append([c["id"] for c in question["clips"]])
+        choices.append(question["choice"])
         return {"line": None, "seconds": 0, "song": "s", "style": "velocity"}
     app.remote.plan = answer
     try:
         app.choose({"order": ["other kind", "picked"]})  # also when it was put in by hand before
-        there.pop(0)
+        gone = there.pop(0)
         assert "kinds you capture" in app.choose({})["problem"]
         assert sent == [["picked"], []]
+        # the server gets a preset of one's own without what it does not know, and that as effects switched off
+        there.append(gone)
+        app.choose({"look": {**edit.LOOKS["cinematic"], "name": "Mine", "moves": ["scope"], "killfeed": False}})
+        asked = next(c for c in choices if c.get("look"))
+        assert set(asked["look"]) == edit.LOOK_KEYS - edit.CLIENT_KEYS and asked["timing"] is None
+        assert set(asked["off"]) == {*edit.moves.MOVES, "killfeed"} - {"scope"}
     finally:
         app.remote.plan = plan
         for n, was in keep.items():
@@ -707,7 +771,7 @@ def test_library():
         shots = [{**s, "emphasis": False} for s in plan]
         best = {"line": {"shots": shots, "start": shots[0]["times"][0], "end": shots[-1]["times"][-1]}, "song": "s", "style": "velocity",
                 "preset": {"timing": "snap"}, "minimum": 61, "clips": [clip, clip]}
-        recipe = app.recipe(best, {"off": ["shake"]})
+        recipe = app.recipe(best, {})
         (app.OUT / "v.json").write_text(json.dumps({"clips": [clip["id"]], "song": "s", "made": recipe}))
         client = app.app.test_client()
         get = lambda path: client.get(f"{path}?t={app.TOKEN}", headers={"Host": "127.0.0.1:5999"})
@@ -722,7 +786,7 @@ def test_library():
             found = get("/videos/v").json
             assert found["made"] == recipe and found["files"][0]["width"] == 320
             assert "made" not in get("/state").json["videos"][0]  # asked for every second
-            assert recipe["song"]["drop"] == plan[1]["times"][1] and recipe["off"] == ["shake"] and recipe["look"]["name"] == "Velocity"
+            assert recipe["song"]["drop"] == plan[1]["times"][1] and recipe["look"]["name"] == "Velocity"
             assert [(s["at"], s["transition"], s["map"]) for s in recipe["shots"]] == [(0, None, "de_nuke"), (
                 plan[1]["times"][0] - plan[0]["times"][0], "white", "de_nuke")]
         finally:
@@ -926,7 +990,7 @@ def test_game_settings():
     assert asked(gun="further") == [("fov_cs_debug 105", 136), ("fov_cs_debug 0", 250), ("fov_cs_debug 105", 260), ("fov_cs_debug 0", 400)]
     assert asked("rifle", gun="further") == asked("rifle", gun="hidden") == []
     assert game.outdated(game.DEFAULT, game.DEFAULT | {"gun": "hidden"}) and not game.outdated(game.DEFAULT, game.DEFAULT | {"gun": "hidden"}, "rifle")
-    for wrong in ({}, game.DEFAULT | {"dof": "much"}, game.DEFAULT | {"glow": 1}, game.DEFAULT | {"more": 1}, None, game.DEFAULT | {"gun": []}):
+    for wrong in ({}, game.DEFAULT | {"dof": "much"}, game.DEFAULT | {"glow": True}, game.DEFAULT | {"more": 1}, None, game.DEFAULT | {"gun": []}):
         try:
             game.check(wrong)
             raise AssertionError(wrong)
@@ -952,22 +1016,42 @@ def test_max_graphics():
             csdm.cfg_dir = keep
 
 
+def filtered(picture, chain):
+    """An RGB picture after a chain of ffmpeg filters that works on what edit.py renders: yuv420p, as HD video has it."""
+    h, w = picture.shape[:2]
+    out = subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "-", "-vf",
+                          f"scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,{chain},scale=in_color_matrix=bt709:in_range=tv,format=rgb24",
+                          "-f", "rawvideo", "-"], input=picture.tobytes(), capture_output=True, check=True).stdout
+    return np.frombuffer(out, np.uint8).reshape(h, w, 3).astype(int)
+
+
 def test_recording_filters():
-    """CS2's swapped colours are put right, and a glow spreads what is bright without touching what is dark."""
+    """CS2's swapped colours are put right."""
     import game
-    w, h = 320, 180
-    picture = np.zeros((h, w, 3), np.uint8)
-    picture[:] = 20, 40, 60
-    picture[80:100, 150:170] = 255, 240, 200
-    def through(**own):
-        chain = game.filters(game.DEFAULT | own, own.get("graphics") == "max", (w, h))
-        out = subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "-", "-vf",
-                              f"{chain}format=rgb24", "-f", "rawvideo", "-"], input=picture.tobytes(), capture_output=True, check=True).stdout
-        return np.frombuffer(out, np.uint8).reshape(h, w, 3).astype(int)
-    assert game.filters(game.DEFAULT, False, (w, h)) == ""
-    assert (through(graphics="max") == picture[:, :, ::-1]).all()
-    glow = through(glow=True)
-    assert glow[90, 172].sum() > picture[90, 172].sum() + 30 and np.abs(glow[5, 5] - picture[5, 5]).max() <= 2
+    picture = np.random.default_rng(1).integers(0, 255, (18, 32, 3), np.uint8)
+    out = subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "32x18", "-i", "-", "-vf",
+                          f"{game.filters(True)}format=rgb24", "-f", "rawvideo", "-"], input=picture.tobytes(), capture_output=True, check=True).stdout
+    assert game.filters(False) == "" and (np.frombuffer(out, np.uint8).reshape(18, 32, 3) == picture[:, :, ::-1]).all()
+
+
+def test_light():
+    """Glow spreads what is bright, shine lights up what is brighter than around it, clarity widens every difference, and
+    an even part of the picture stays as it is, in both formats."""
+    plain = edit.preset_without("velocity", ["color", "sharpen", "vignette"])
+    assert edit.light(plain, False) == edit.light({}, True) == "" and edit.look(plain, False) == "null"
+    for vertical, (w, h) in ((False, (1920, 1080)), (True, (1080, 1920))):
+        picture = np.full((h, w, 3), (60, 70, 80), np.uint8)
+        y, x = h // 2, w // 2
+        picture[y - 60:y + 60, x - 60:x + 60] = 255, 240, 200  # a lamp
+        picture[y - 20:y + 20, 100:140] = 150, 150, 150        # a glint
+        was = filtered(picture, "null")
+        glow, shine, clear, all_ = (filtered(picture, edit.light({**plain, **own}, vertical)) for own in (
+            {"glow": 0.5}, {"shine": 0.5}, {"clarity": 0.5}, {"glow": 1, "shine": 1, "clarity": 1}))
+        for drawn in (glow, shine, clear, all_):
+            assert drawn.shape == was.shape and np.abs(drawn[5, 5] - was[5, 5]).max() <= 2
+        assert glow[y, x + 66].sum() > was[y, x + 66].sum() + 60 and np.abs(glow[y, 120] - was[y, 120]).max() <= 2
+        assert shine[y, 120].sum() > was[y, 120].sum() + 60
+        assert clear[y, 120].sum() > was[y, 120].sum() + 20 and clear[y, 145].sum() < was[y, 145].sum()
 
 
 def test_record_again():

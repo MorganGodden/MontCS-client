@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The masthead (DESIGN.md, Layout): the signature, which video this is, Undo, the library and the slideovers, and Export video.
+// The masthead (DESIGN.md, Layout): the signature, which video this is, Undo, the library, the presets and the settings, and Export video.
 const { state, changed, openStep, exportVideo, undo } = useMontage()
 const next = useNextStep()
 const number = computed(() => (state.value?.videos.length ?? 0) + 1)
@@ -16,7 +16,7 @@ const off = computed(() => next.value.kind === 'record' ? 'Ready once its clips 
     <UButton v-if="changed" class="whitespace-nowrap" @click="undo">Undo my changes</UButton>
     <nav aria-label="MontCS" class="ms-auto flex items-center gap-6.5 max-[860px]:gap-4">
       <UButton variant="link" :aria-current="openStep === 'library' ? 'page' : undefined" class="text-muted hover:text-highlighted aria-[current]:text-highlighted" @click="openStep = 'library'">Library</UButton>
-      <UButton variant="link" aria-haspopup="dialog" class="text-muted hover:text-highlighted" @click="openStep = 'looks'">Looks</UButton>
+      <UButton variant="link" :aria-current="openStep === 'presets' ? 'page' : undefined" class="text-muted hover:text-highlighted aria-[current]:text-highlighted" @click="openStep = 'presets'">Presets</UButton>
       <UButton variant="link" aria-haspopup="dialog" class="text-muted hover:text-highlighted" @click="openStep = 'settings'">Settings</UButton>
     </nav>
     <span aria-hidden="true" class="h-6 w-px bg-(--ui-border)" />

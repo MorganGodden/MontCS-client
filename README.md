@@ -78,30 +78,43 @@ The setup window's Game step sets how CS2 looks while MontCS records (`game.py`,
 - **Graphics:** your own video settings, or Max: CS2's own highest preset, with bullet tracers. Max is written to `cs2_video.txt` for the recording, after the backup that puts yours back.
 - **Gun and arms:** as you play, further away, furthest away, or hidden. A demo has your view model in it and CS2 ignores the `viewmodel_` commands there, so further away is a wider view (`fov_cs_debug`): the gun is smaller, and more of the map shows. Through a scope the view is CS2's own. Map flight is not offered for the wider views, nor Gun stays for the furthest one or a hidden gun.
 - **Depth of field:** it starts behind the furthest enemy you kill in the clip, worked out from the demo, so they stay sharp. Strong blurs your gun too, but not in the gun cam.
-- **Glow:** what is bright spills into the picture around it. CS2 takes no command for it in a demo, so ffmpeg draws it as the recording is encoded (`filters` in `game.py`). It takes none for its fog either.
+- CS2 takes no commands for its bloom or fog in a demo, so glow is part of a video's [preset](#presets) instead.
 - With MSAA on, yours or Max's, CS2 writes its pictures with red and blue swapped. They are swapped back as the recording is encoded.
 
 These are recorded into the picture, so they only count for new recordings. Each recording keeps what it was made with, in a `.json` beside it in `data/clips` (one without was made before there were any), and its page in the library shows it. When that is not what you want now, the clip says so, and "Record it again", or "Record 5 clips again" over the clips, films it again. In the timeline those clips are grey with a dashed edge, and the bar over it says how many there are, with a button that records them again. The old recording stays until the new one is there.
 
-## Looks
+## Presets
 
-A look is a video's speed, effects, transitions, gun cam, colour and sound, together. MontCS has two, Velocity and Cinematic (`LOOKS` and `PRESETS` in `edit.py`), tagged MontCS, and you can make your own under Looks, at the top: duplicate one and change any of it, with an example of each setting as you change it. Velocity and Cinematic can't be renamed, changed or deleted, and their names are reserved: no look of your own can be called either, in any case (`reserved` in `edit.py`, `isReserved` in `ui/app/utils/looks.ts`). Click the look in the video's sentence to use another for one video; Make default in Looks changes it for the next ones. The speed, effects, transitions and gun cam picked in the setup window apply on top of any look.
+A preset is all a video is made with: speed, effects, transitions, gun cam, colour, light, detail, sound, and the killfeed on vertical. Only four things are outside it, the same for every preset: how long videos are and the formats they are made in (vertical, landscape or both; Settings has these two), which clips are captured, and [how CS2 looks](#how-cs2-looks) while it records, because recordings are shared by all videos.
 
-Your own looks and your default look are kept with your library, in `data/looks.json` (`GET` and `PUT /looks`; looks kept by the page before move there by themselves), and sent with each plan; the server turns one into a preset (`look_preset` there), checking every value by range. No two looks share a name. MontCS's own looks are never changed. A copy of Velocity plans and renders exactly as Velocity does.
+MontCS has two, Velocity and Cinematic, tagged MontCS, and you can make your own. Presets, at the top, is a page with all of them: pick one to see every setting, duplicate one to change any of it, with a large example of what you change. Velocity and Cinematic can't be renamed, changed or deleted, and their names are reserved: none of your own can be called either, in any case (`reserved` in `edit.py`, `isReserved` in `ui/app/utils/presets.ts`). Click the preset in the video's sentence to use another for one video; Make default in Presets changes it for the next ones. The setup window goes through the default preset a step at a time; a change to Velocity or Cinematic there makes a preset of your own from it.
 
-To share a look, click Copy to share beside it in Looks: it goes on the clipboard as a short code (its name and settings). Whoever gets it clicks "Add a look someone shared" in Looks and pastes it. The engine checks a shared look like any other before keeping it.
+The colour, light and detail are drawn by ffmpeg as a video is made, so changing them never needs a new recording:
+
+- **Colour:** brightness, contrast, saturation, cool and warm, and faded blacks (`look_preset` on the server).
+- **Light:** glow (what is bright spills into the picture around it), shine (glints and reflections, whatever is brighter than around it, light up) and dark corners.
+- **Detail:** clarity (texture and depth), sharpening and motion blur.
+
+Glow, shine and clarity are `light` in `edit.py`; all three together make an export about a third to a half slower. The live preview and the preset editor draw the colour, light, clarity and sharpening with the same numbers (`ui/app/utils/light.js`); the editor's still is a kill, so it has the zoom and white flash too.
+
+**In the code:** the engine and the server call a preset a *look* (`LOOKS`, `check_look`, `data/looks.json`, `GET` and `PUT /looks`), because what the server's planner makes of one is called a preset there (`PRESETS`, `look_preset`). The server gets a preset of your own with each plan and checks every value by range. It does not know the transitions from clips and the killfeed of a preset: they reach it as effects switched off (`look_off`). Settings that came later have defaults for presets kept or shared before (`ADDED` in `edit.py`). The app's server has to know new settings too, so update it before the app.
+
+Your own presets and the default one are kept with your library, in `data/looks.json`. What the page kept itself before moves there the first time, also the setup window's speed and switches from when they were for every look (`takeIn` in `usePresets.ts`). No two presets share a name. A copy of Velocity plans and renders exactly as Velocity does.
+
+To share a preset, click Copy to share: it goes on the clipboard as a short code (its name and settings). Whoever gets it clicks "Add a shared preset" in Presets and pastes it; codes from when they were called looks work too. The engine checks a shared preset like any other before keeping it.
 
 ### Examples
 
-The setup window and the look editor play a short 16:9 loop beside each option: a few seconds of one sample clip, rendered by MontCS with that one thing changed, so it shows what an export does (the live preview leaves out motion blur and sharpening). They are `data/examples/<name>.mp4`, each with its first picture as `.jpg`, or one image with all its pictures, `<name>.webp`, for `pair-` and `move-` (many show at once, and a video player each is far slower); `pair-shots` is a video too, for its sound. All are named in `ui/app/utils/examples.ts`; one that is missing shows a card that says so. `.venv/bin/python scripts/examples.py` makes them from the best recorded clip in your library (it needs the server's repo beside this one). A transition that clip does not offer is made with the next best clip that does, and the script says which; today that is Through the scope, Map flight and Gun stays. If it picks a new clip, put the `KILLS` and `END` it prints in `ui/app/utils/speed.ts`. They are not shipped:
+The setup window and the preset editor play a short 16:9 loop beside each option: a few seconds of one sample clip, rendered by MontCS with that one thing changed, so it shows what an export does (the live preview leaves out motion blur and sharpening). They are `data/examples/<name>.mp4`, each with its first picture as `.jpg`, or one image with all its pictures, `<name>.webp`, for `pair-` and `move-` (many show at once, and a video player each is far slower); `pair-shots` is a video too, for its sound. All are named in `ui/app/utils/examples.ts`; one that is missing shows a card that says so. `.venv/bin/python scripts/examples.py` makes them from the best recorded clip in your library (it needs the server's repo beside this one). A transition that clip does not offer is made with the next best clip that does, and the script says which; today that is Through the scope, Map flight and Gun stays. If it picks a new clip, put the `KILLS` and `END` it prints in `ui/app/utils/speed.ts`. They are not shipped:
 
-- `look-velocity`, `look-cinematic`
+- `look-velocity`, `look-cinematic`, and `look-none` and `effect-none`, the clip with nothing done to it (the second keeps Velocity's speed): what a click on those and on the `effect-` ones shows as their before
 - `speed-snap`, `speed-glide`, `speed-impact`, `speed-rush`, `speed-none`: the same three kills (the speed curve beside it is drawn for that clip, `ui/app/utils/speed.ts`)
-- `effect-<name>-on` for `shutter`, `zoom`, `shake`, `flash`, `sharpen` and `shots`, and `effect-color-off` and `effect-vignette-off`, which the look editor draws colour and corners over
-- `pair-<name>` for those, `color`, `vignette` and `killfeed`: before and after for the setup window, the effect by itself and as strong as in Velocity, each in the way that brings it out (a still, slowed down, close up, frame by frame, or the sound drawn; `pairs()` in the script)
+- `effect-<name>-on` for `shutter`, `zoom`, `shake`, `flash`, `sharpen` and `shots`
+- `still` (only `still.jpg`): one untouched picture, on which the preset editor draws a preset's colour, light and clarity as they are set (`PresetStill.vue`)
+- `pair-<name>` for those, `color`, `glow`, `shine`, `vignette`, `clarity` and `killfeed`: before and after for the setup window, the effect by itself and as strong as in Velocity (at half strength where Velocity has none), each in the way that brings it out (a still, slowed down, close up, frame by frame, or the sound drawn; `pairs()` in the script)
 - `transitions-on`, and `move-<name>` for each transition made from clips: `scope`, `portal`, `dive`, `radar`, `flick`, `gun`, `burn`
 - `guncam-switch`, `guncam-replay`, `guncam-whole`, `guncam-pov`
-- `game-<name>` for CS2 itself with each game setting, next to `plain`: `max`, `further`, `furthest`, `hidden`, `soft`, `strong`, `glow`. `scripts/examples.py game` records them, so it opens CS2, about a minute for each; the script makes them only when asked
+- `game-<name>` for CS2 itself with each game setting, next to `plain`: `max`, `further`, `furthest`, `hidden`, `soft`, `strong`. `scripts/examples.py game` records them, so it opens CS2, about a minute for each; the script makes them only when asked
 - `cut-<name>` for each ordinary transition: `cut`, `dissolve`, `white`, `slide`, `rise`, `zoom`, `blur`
 
 ## Transitions made from your clips
@@ -118,8 +131,8 @@ A kill through smoke or a wall is hard to see. For those clips, the killfeed sho
 where it pops in after each kill and fades out after 1.5 seconds, in 16:9 at the top right, over the place of CS2's own
 killfeed and for as long as that would show it. It is on by itself for smoke kills and wallbangs; click any clip in the
 timeline and change "with big kill messages on" in its sentence. It is the player's own killfeed rows, found in the picture the same way
-as for the killfeed on vertical (`with_callout` in `edit.py`), and replaces that one for the whole clip. CS2's own killfeed at the top right is hidden in those clips too,
-yours and everyone else's rows, in both formats: the picture around it is mirrored into its place (`hide_feed`).
+as for the killfeed on vertical (`with_callout` in `edit.py`), and replaces that one for the whole clip. In 16:9, CS2's own killfeed at the top right is hidden while the big one is there,
+yours and everyone else's rows: the picture around it is mirrored into its place (`hide_feed`). Until your first kill it shows as usual.
 
 ## Gun cam
 
@@ -139,7 +152,7 @@ The drop clip gets one by default (Velocity: from the kill, Cinematic: a replay,
 
 - Close CS2 before you start. Steam has to be running. With `gamescope` installed, CS2 records without a window, so you can keep using the PC; without it, leave CS2's window alone while it records. If you are Online in Steam, you appear offline while it records, so friends do not see you playing. Steam still counts it as CS2 playtime: CS2 cannot play demos without signing in to Steam.
 - Recording takes about 5 seconds per second of footage plus 25 seconds per match, and about 1 GB of temporary space per second on the drive CS2 is on. Recordings are kept in `data/clips`.
-- The preview plays small copies with the same timing as the final video. It leaves out motion blur and sharpening, and is slightly brighter. The exported video has none of these differences.
+- The preview plays small copies with the same timing as the final video. It leaves out motion blur, and is slightly brighter. The exported video has none of these differences.
 - The killfeed on vertical videos shows your own kills. It is found by the red outline CS2 draws around them (a row shows once both its sides can be seen, so never only a part of it), at the place your HUD settings put it (`FEED_RIGHT` and the lines around it in `edit.py`).
 - CS Demo Manager 3.21.1 overwrites your CS2 video and audio settings. This app backs them up to `data/cfg-backup` and puts them back afterwards. If it was killed while recording, start it again before you play.
 - CS2 updates can break old demos, or CS Demo Manager itself. For the latter, put a newer release in `vendor/csdm`.

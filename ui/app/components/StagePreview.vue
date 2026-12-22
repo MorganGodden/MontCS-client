@@ -4,10 +4,10 @@
 import { Preview } from '~/utils/preview'
 import { SAFE_ZONES } from '~/utils/zones'
 
-const { draft, choice, time, span, playState, clip, preview, volume, safeZones, openStep } = useMontage()
+const { draft, formats, time, span, playState, clip, preview, volume, safeZones, openStep } = useMontage()
 const next = useNextStep()
 const tall = useTemplateRef<any>('tall'), wide = useTemplateRef<any>('wide')
-const shows = (format: string) => choice.formats.includes(format)
+const shows = (format: string) => formats.value.includes(format)
 
 onMounted(() => {
   const p: Preview = new Preview({ vertical: tall.value.canvas, landscape: wide.value.canvas }, {
@@ -19,12 +19,12 @@ onMounted(() => {
     },
     onState(now: typeof playState.value) { playState.value = now },
   })
-  p.show(choice.formats)
+  p.show(formats.value)
   preview.value = p
   addEventListener('keydown', key)
 })
 onUnmounted(() => removeEventListener('keydown', key))
-watch(() => choice.formats, formats => preview.value?.show(formats))
+watch(formats, shown => preview.value?.show(shown))
 
 const at = computed(() => Math.max(draft.value?.shots.findLastIndex((s: any) => s.times[0] <= span.value[0] + time.value) ?? -1, 0))
 /** What shows over the picture: nothing once the clip under the playhead has the preview files chosen for it. Until then it

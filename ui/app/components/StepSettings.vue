@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { exit } from '@tauri-apps/plugin-process'
 
 type Settings = { background: boolean, ask: boolean, autostart: boolean | null }  // autostart: null when unknown
-const { state, act, api, refresh, length, lengthName, setDefaultLength } = useMontage()
+const { state, act, api, refresh, length, lengthName, setDefaultLength, formats, setFormats } = useMontage()
 const signOut = () => act(async () => {
   if (!confirm('Sign out of MontCS on this PC? Your clips and videos stay here, and this PC\'s place on your license is freed. Enter your key to sign in again.')) return
   await api('/license', { method: 'DELETE' })
@@ -31,9 +31,20 @@ const quit = () => act(async () => {
     <USelect v-model="defaultLength" :items="lengths" aria-labelledby="length-label" aria-describedby="length-help" class="w-56" />
     <span id="length-help" class="text-sm text-muted">At least this long: MontCS adds clips until it is. To change it for one video, click its length in the sentence in the column.</span>
   </div>
+  <fieldset class="m-0 mb-6 min-w-0 border-0 border-b border-default p-0 pb-6" aria-describedby="formats-help">
+    <legend class="text-sm font-medium text-highlighted">Formats</legend>
+    <div class="my-2 grid gap-1.5">
+      <!-- the last one stays: a video needs one -->
+      <label v-for="[id, label, size] in FORMATS" :key="id" class="flex cursor-pointer items-center gap-2.5 has-disabled:cursor-default">
+        <input type="checkbox" :checked="formats.includes(id)" :disabled="formats.length === 1 && formats.includes(id)" class="size-[15px] accent-(--color-gold-400)" @change="setFormats(formatsWith(formats, id))">
+        {{ label }} <span class="font-mono text-xs text-muted">{{ size }}</span>
+      </label>
+    </div>
+    <span id="formats-help" class="text-sm text-muted">Every video is made in these. The preview shows each.</span>
+  </fieldset>
   <div v-if="now" class="mb-6 grid gap-1.5 border-b border-default pb-6">
     <span id="defaults-label" class="text-sm font-medium text-highlighted">Your defaults</span>
-    <span class="text-sm text-muted">The look, the speed, the effects, the transitions, the gun cam and the formats every video is made with, how CS2 looks while it records, and which clips are captured.</span>
+    <span class="text-sm text-muted">The preset every video is made with, how CS2 looks while it records, and which clips are captured.</span>
     <UButton variant="outline" class="mt-1.5 h-10 justify-self-start px-4 text-highlighted ring-(--color-outline)" aria-describedby="defaults-label" @click="act(() => invoke('setup'))">Set them up again</UButton>
   </div>
   <div v-if="now" class="space-y-6">

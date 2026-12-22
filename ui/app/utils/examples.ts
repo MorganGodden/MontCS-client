@@ -1,39 +1,49 @@
-// The example loops the setup window and the look editor play, by name: data/examples/<name>.mp4 with its first picture,
+// The example loops the setup window and the preset editor play, by name: data/examples/<name>.mp4 with its first picture,
 // <name>.jpg (ExampleVideo), or, for pair- and move-, one image with all its pictures, <name>.webp (ExampleLoop).
 // Each is a few seconds of one sample clip, 16:9, rendered by MontCS itself with one thing changed, so it shows what
-// an export does. scripts/examples.py makes them; the README lists them all (EXAMPLES below).
-import { CUTS, type Look, type LookKey } from '~/utils/looks'
+// an export does; still.jpg is one untouched picture of it, which PresetStill draws a preset on. scripts/examples.py makes them; the README lists them all (EXAMPLES below).
+import { CONTROLS, CUTS, says, type Preset } from '~/utils/presets'
 
 const EFFECTS = ['shutter', 'zoom', 'shake', 'flash', 'sharpen', 'shots']
 const MOVES = ['scope', 'portal', 'dive', 'radar', 'flick', 'gun', 'burn']
 export const EXAMPLES = [
-  'look-velocity', 'look-cinematic',
+  'look-velocity', 'look-cinematic', 'look-none',
   ...['snap', 'glide', 'impact', 'rush', 'none'].map(t => `speed-${t}`),
-  ...EFFECTS.map(e => `effect-${e}-on`), 'effect-color-off', 'effect-vignette-off',
-  ...[...EFFECTS, 'color', 'vignette', 'killfeed'].map(e => `pair-${e}`),  // before and after, for the setup window
+  ...EFFECTS.map(e => `effect-${e}-on`), 'effect-none', 'still',
+  ...[...EFFECTS, 'color', 'glow', 'shine', 'vignette', 'clarity', 'killfeed'].map(e => `pair-${e}`),  // before and after, for the setup window
   'transitions-on', ...MOVES.map(m => `move-${m}`),
   ...['switch', 'replay', 'whole', 'pov'].map(s => `guncam-${s}`),
   ...CUTS.map(([c]) => `cut-${c}`),
-  ...['plain', 'max', 'further', 'furthest', 'hidden', 'soft', 'strong', 'glow'].map(g => `game-${g}`),  // CS2 itself, recorded with each
+  ...['plain', 'max', 'further', 'furthest', 'hidden', 'soft', 'strong'].map(g => `game-${g}`),  // CS2 itself, recorded with each
 ]
 
-/** The settings of a look the look editor draws over its example (lookFilter), on one without them. */
-export const DRAWN: LookKey[] = ['contrast', 'saturation', 'gamma', 'tone', 'corners']
-
-/** The example for one setting of a look, in the look editor. */
-export function exampleFor(id: string, look: Look): string {
-  switch (id) {
-    case 'speed': return `speed-${look.speed}`
-    case 'zoom': case 'shake': case 'flash': case 'sharpen': case 'shots': return `effect-${id}-on`
-    case 'blur': return 'effect-shutter-on'
-    case 'cuts': return `cut-${look.cuts.at(-1)}`
-    case 'drop': return `cut-${look.drop}`
-    case 'uses': return 'transitions-on'
-    case 'guncam': return `guncam-${look.guncam}`
-    case 'corners': return 'effect-vignette-off'
-    default: return 'effect-color-off'  // contrast, saturation, tone: drawn over it
-  }
+/** The example for what the preset editor is on, a setting or one option of it ("moves:scope"), and its caption.
+ * "still" is the sample picture at a kill with the whole preset drawn on it as it is set (PresetStill): what a picture can
+ * show (zoom, white flash, colour, light and detail), so only what moves or sounds has a loop. */
+export function exampleFor(focus: string | null, preset: Preset): { name: string, caption: string } {
+  const [id, option] = (focus ?? '').split(':'), c = CONTROLS.find(x => x.id === id)
+  if (!c) return { name: 'still', caption: preset.name }
+  const name = (() => {
+    switch (id) {
+      case 'speed': return `speed-${preset.speed}`
+      case 'shake': case 'shots': return `effect-${id}-on`
+      case 'blur': return 'effect-shutter-on'
+      case 'cuts': case 'drop': return `cut-${option ?? (id === 'drop' ? preset.drop : preset.cuts.at(-1))}`
+      case 'moves': return option || preset.moves.length ? `move-${option ?? preset.moves.at(-1)}` : 'cut-cut'
+      case 'uses': return 'transitions-on'
+      case 'guncam': return `guncam-${preset.guncam}`
+      case 'killfeed': return 'pair-killfeed'
+      default: return 'still'
+    }
+  })()
+  const shown = option ? c.options!.find(o => o[0] === option)![1] : says(c, preset)
+  return { name, caption: `${c.label}: ${shown.toLowerCase()}` }
 }
+
+/** The before of an example: the clip without any of it. The still is drawn without its preset instead; a pair, which
+ * shows both, has none. */
+export const beforeOf = (name: string) => name.startsWith('pair-') ? null
+  : { speed: 'speed-none', effect: 'effect-none', cut: 'cut-cut', move: 'cut-cut', transitions: 'cut-cut', guncam: 'guncam-pov', look: 'look-none' }[name.split('-')[0]!] ?? name
 
 /** Frees a video's player at once. WebKitGTK keeps the one of a video that only left the page, with its 200 MB. */
 export function release(v: HTMLVideoElement) { v.pause(); v.removeAttribute('src'); v.load() }

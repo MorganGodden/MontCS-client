@@ -1,33 +1,33 @@
 <script setup lang="ts">
 // The setup window (DESIGN.md, The setup window): the whole page of the medium window the shell opens once this PC is
 // signed in, until the person finishes or closes it, and again from Settings. One step after another, none skipped: the
-// look for every video (one of MontCS's, or their own), then the speed, the effects, the transitions made from clips and
-// the gun cam on the drop, on top of any look, then how CS2 looks while it records, which clips are recorded at all, and last the formats, on Finish. Effects and transitions show all their examples at once. An example only
+// preset for every video (one of MontCS's, or their own), then its speed, effects, transitions made from clips and gun cam
+// on the drop, then how CS2 looks while it records, which clips are recorded at all, and last the formats, on
+// Finish. A step that changes one of MontCS's presets makes it one of their own. Effects and transitions show all their examples at once. An example only
 // changes when something is picked, never from pointing or scrolling. Nothing is kept until "Open MontCS".
 import { invoke } from '@tauri-apps/api/core'
-import type { Look } from '~/utils/looks'
+import type { Preset } from '~/utils/presets'
 
-const { state, api } = useMontage()
-const looks = useLooks()
+const { state, api, formats: kept, setFormats } = useMontage()
+const presets = usePresets()
 useHead({ title: 'Set up MontCS' })
 
-type Step = 'look' | 'speed' | 'effects' | 'transitions' | 'guncam' | 'game' | 'clips' | 'done'
-const NAMES: Record<Step, string> = { look: 'Look', speed: 'Speed', effects: 'Effects', transitions: 'Transitions', guncam: 'Gun cam', game: 'Game', clips: 'Clips', done: 'Finish' }
+type Step = 'preset' | 'speed' | 'effects' | 'transitions' | 'guncam' | 'game' | 'clips' | 'done'
+const NAMES: Record<Step, string> = { preset: 'Preset', speed: 'Speed', effects: 'Effects', transitions: 'Transitions', guncam: 'Gun cam', game: 'Game', clips: 'Clips', done: 'Finish' }
 const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
-const at = ref<Step>('look')
+const at = ref<Step>('preset')
 const reached = ref(0)  // the furthest step seen: the header goes back to any, and on only as far as this
 const pick = ref<string>('velocity')  // velocity, cinematic, or own
-const own = ref<Look | null>(null)  // the look of their own being made
+const own = ref<Preset | null>(null)  // the one of their own being made
 let ownId: string | null = null  // when it is one they made before
-const speed = ref('auto')  // auto (the look's own), a timing, or none
-const off = ref<string[]>([])  // effects and transitions switched off
-const formats = ref(['vertical'])
+const from = ref('')  // MontCS's preset that became it when a step changed it, by name
 const capture = ref<Capture>({})  // by kind of clip; the engine keeps it
-const game = ref<Game>({ graphics: 'mine', gun: 'mine', dof: 'off', glow: false })  // how CS2 looks; the engine keeps it
+const game = ref<Game>({ graphics: 'mine', gun: 'mine', dof: 'off' })  // how CS2 looks; the engine keeps it
 const shownGame = ref<[string, string] | null>(null)  // the example of the choice touched last, and what it shows
-const focus = ref<string | null>(null)  // the look editor's setting whose example plays
+const focus = ref<string | null>(null)  // what the preset editor is on, for its example
+const formats = ref<string[]>([])
 const progress = ref<number | null>(null)
 const failed = ref('')
 
@@ -37,22 +37,20 @@ onMounted(async () => {
     state.value = await api('/state')
     capture.value = { ...state.value.capture }
     game.value = { ...state.value.game }
-    await loadLooks()
+    await loadPresets()
+    formats.value = kept.value
   } catch (e: any) { failed.value = e.message ?? String(e) }
-  // from the defaults as they are: a second time from Settings starts where the first left off
-  const id = looks.defaultId.value
-  if (looks.mine.value[id]) { pick.value = 'own'; own.value = JSON.parse(JSON.stringify(looks.mine.value[id])); ownId = id }
-  else pick.value = looks.builtIn.value[id] ? id : 'velocity'
-  const kept = JSON.parse(localStorage.getItem('look') || '{}')
-  off.value = (kept.off ?? []).filter((x: string) => x !== 'speed')
-  speed.value = kept.off?.includes('speed') ? 'none' : kept.timing ?? 'auto'
-  formats.value = kept.formats ?? formats.value
+  // from the default as it is: a second time from Settings starts where the first left off
+  const id = presets.defaultId.value
+  if (presets.mine.value[id]) { pick.value = 'own'; own.value = copied(presets.mine.value[id]); ownId = id }
+  else pick.value = presets.builtIn.value[id] ? id : 'velocity'
 })
 
+const copied = (p: Preset): Preset => JSON.parse(JSON.stringify(p))
 const ready = computed(() => Boolean(state.value?.looks && state.value?.timings))
 const isOwn = computed(() => pick.value === 'own')
-const look = computed<Look | undefined>(() => isOwn.value ? own.value ?? undefined : looks.builtIn.value[pick.value])
-const steps: Step[] = ['look', 'speed', 'effects', 'transitions', 'guncam', 'game', 'clips', 'done']
+const preset = computed<Preset | undefined>(() => isOwn.value ? own.value ?? undefined : presets.builtIn.value[pick.value])
+const steps: Step[] = ['preset', 'speed', 'effects', 'transitions', 'guncam', 'game', 'clips', 'done']
 const index = computed(() => steps.indexOf(at.value))
 const go = (step: Step) => { at.value = step; focus.value = null; progress.value = null; reached.value = Math.max(reached.value, index.value) }
 const next = computed(() => steps[index.value + 1])
@@ -60,37 +58,45 @@ const back = computed(() => steps[index.value - 1])
 const still = ref(matchMedia('(prefers-reduced-motion: reduce)').matches)  // the examples of Effects and Transitions stopped, all together
 const wide = computed(() => ['effects', 'transitions', 'clips'].includes(at.value))  // no example on the right: each option has its own, or there is none
 
-// --- Look
-function pickLook(id: string) {
+// --- The preset
+function pickPreset(id: string) {
   pick.value = id
-  if (id === 'own' && !own.value) own.value = { ...JSON.parse(JSON.stringify(looks.builtIn.value.velocity)), name: 'My look' }
+  if (id === 'own' && !own.value) startFrom('velocity')
   focus.value = null
 }
-function startFrom(id: string) { own.value = { ...JSON.parse(JSON.stringify(looks.builtIn.value[id])), name: own.value?.name || 'My look' }; focus.value = null }
-const LOOKS: [string, string, string][] = [
+function startFrom(id: string) { own.value = { ...copied(presets.builtIn.value[id]!), name: own.value?.name || presets.freeName('My preset') }; from.value = ''; focus.value = null }
+/** What a step changes. One of MontCS's presets stays as it is: it becomes one of their own, changed. */
+function change(to: Partial<Preset>) {
+  if (!isOwn.value) {
+    const theirs = presets.builtIn.value[pick.value]!
+    own.value = { ...copied(theirs), name: presets.freeName('My preset') }
+    ownId = null; from.value = theirs.name; pick.value = 'own'
+  }
+  own.value = { ...own.value!, ...to }
+}
+const PRESETS: [string, string, string][] = [
   ['velocity', 'Velocity', 'Fast and punchy: bursts, zoom, shake, flashes.'],
   ['cinematic', 'Cinematic', 'Calm: soft speed, plain cuts, softer colour.'],
   ['own', 'Your own', 'Start from one of these and change anything.'],
 ]
-// a look of their own needs a name of its own: not MontCS's, and not another of theirs
-const nameSays = computed(() => isOwn.value && own.value ? looks.nameSays(own.value.name, ownId) : '')
+// one of their own needs a name of its own: not MontCS's, and not another of theirs
+const nameSays = computed(() => isOwn.value && own.value ? presets.nameSays(own.value.name, ownId) : '')
 const unnamed = computed(() => Boolean(nameSays.value))
 
 // --- Speed
 const speedName = (id: string) => SPEEDS.find(s => s[0] === id)?.[1] ?? id
-const timing = computed(() => speed.value === 'auto' ? look.value?.speed ?? 'snap' : speed.value)
-const SPEED_CHOICES = computed<[string, string, string][]>(() => [
-  ['auto', 'Automatic', `The look's own: ${speedName(look.value?.speed ?? 'snap')} in ${look.value?.name ?? ''}.`],
+const timing = computed(() => preset.value?.speed ?? 'snap')
+const SPEED_CHOICES: [string, string, string][] = [
   ['snap', 'Snap', 'Real time in fights, a burst between kills.'],
   ['glide', 'Glide', 'Long, soft changes. Never very fast.'],
   ['impact', 'Impact', 'A sudden hold in slow motion on every kill.'],
   ['rush', 'Rush', 'Faster overall, with the hardest bursts.'],
   ['none', 'No speed changes', 'Real time. Only the first kill is on a beat.'],
-])
-const speedLabel = computed(() => speed.value === 'auto' ? `Automatic: ${speedName(timing.value)}` : speedName(speed.value))
+]
+const speedLabel = computed(() => speedName(timing.value))
 
-// --- Effects: what the look has to switch off, but the speed, transitions and gun cam, which have steps of their own
-const EFFECT_GROUPS: [string, string[]][] = [['On the kill', ['zoom', 'shake', 'flash', 'shots']], ['The picture', ['shutter', 'color', 'sharpen', 'vignette']], ['Vertical videos', ['killfeed']]]
+// --- Effects: all but the speed, transitions and gun cam, which have steps of their own
+const EFFECT_GROUPS: [string, string[]][] = [['On the kill', ['zoom', 'shake', 'flash', 'shots']], ['Colour', ['color']], ['Light', ['glow', 'shine', 'vignette']], ['Detail', ['clarity', 'sharpen', 'shutter']], ['Vertical videos', ['killfeed']]]
 // What to look for in each example (scripts/examples.py, pairs()), and whether its after is right of its before, not below.
 const SHOWS: Record<string, { says: string, side?: boolean }> = {
   zoom: { says: 'On each kill the picture jumps in, out past the gold frame, and settles. A still, 5 times slower.' },
@@ -100,18 +106,25 @@ const SHOWS: Record<string, { says: string, side?: boolean }> = {
   shutter: { says: 'Fast turns smear, as a real camera films them. A quick turn, one frame at a time.' },
   color: { says: 'Stronger contrast and richer colour, right of the line.', side: true },
   sharpen: { says: 'Crisper edges, right of the line: darks darker, lights lighter. The sticker on the gun, pixel by pixel.', side: true },
+  glow: { says: 'Muzzle flashes and bright lights spill into the picture around them, right of the line.', side: true },
+  shine: { says: 'Glints and reflections light up, right of the line. Even walls and skies stay as they are.', side: true },
+  clarity: { says: 'More texture and depth, right of the line.', side: true },
   vignette: { says: 'The corners darken, so the eye stays in the middle.' },
   killfeed: { says: 'Your kills show at the top, where a vertical crop would cut them off.' },
 }
-const has = computed(() => look.value ? effectsOf(look.value) : [])
-const groups = computed(() => EFFECT_GROUPS.map(([legend, ids]) => [legend, ids.filter(e => has.value.includes(e) && state.value?.effects[e])] as const).filter(g => g[1].length))
-const lacks = computed(() => ['shake', 'flash', 'zoom'].filter(e => !has.value.includes(e)).map(e => state.value?.effects[e]?.toLowerCase() ?? e))
-const isOn = (id: string) => !off.value.includes(id)
-const flip = (id: string) => { off.value = isOn(id) ? [...off.value, id] : off.value.filter(x => x !== id) }
+const groups = computed(() => EFFECT_GROUPS.map(([legend, ids]) => [legend, ids.filter(e => state.value?.effects[e])] as const).filter(g => g[1].length))
+const isOn = (effect: string) => Boolean(preset.value && hasEffect(effect, preset.value))
+const before = new Map<string, Preset>()  // an effect switched off comes back as it was
+function flip(effect: string) {
+  if (isOn(effect)) { before.set(effect, copied(preset.value!)); change(withoutEffect(effect)) }
+  else change(withEffect(effect, before.get(effect), presets.builtIn.value.velocity))
+}
 
 // --- Transitions
 const moves = computed<[string, string][]>(() => Object.entries(state.value?.moves ?? {}))
 const transitionsOn = computed(() => isOn('transitions'))
+const hasMove = (id: string) => Boolean(preset.value?.moves.includes(id))
+const flipMove = (id: string) => change({ moves: moves.value.map(m => m[0]).filter(m => m === id ? !hasMove(m) : hasMove(m)) })
 
 // The next step's examples are got ready while this one is looked at, one after another so the page stays smooth.
 let soon: ReturnType<typeof setTimeout> | undefined
@@ -124,12 +137,9 @@ watch(at, step => {
 })
 
 // --- Gun cam
-const dropCam = computed(() => look.value?.guncam === 'pov' ? 'switch' : look.value?.guncam ?? 'switch')
-const camOn = computed(() => isOn('guncam') && look.value?.guncam !== 'pov')
-function setCam(on: boolean) {
-  off.value = [...off.value.filter(x => x !== 'guncam'), ...on ? [] : ['guncam']]
-  if (on && isOwn.value && own.value?.guncam === 'pov') own.value = { ...own.value, guncam: 'switch' }  // a look without one gets it
-}
+const dropCam = computed(() => camOn.value ? preset.value!.guncam : before.get('guncam')?.guncam ?? 'switch')
+const camOn = computed(() => isOn('guncam'))
+const setCam = (on: boolean) => { if (on !== camOn.value) flip('guncam') }
 const CAM_SAYS: Record<string, string> = {
   switch: 'The clip on the song’s biggest moment switches to a camera behind your gun, from just before its last kill.',
   replay: 'The clip on the song’s biggest moment plays its last kill again from a camera behind your gun, after a white flash.',
@@ -147,40 +157,36 @@ const captures = computed(() => {  // the word on Finish, and what follows it
 // --- Game: how CS2 looks while it records
 const gameSays = computed(() => {  // the word on Finish, and what follows it
   const g = game.value, gun = { mine: '', further: 'the gun further away', furthest: 'the gun furthest away', hidden: 'no gun' }[g.gun]
-  const extras = [gun, g.dof !== 'off' && `${g.dof} depth of field`, g.glow && 'glow'].filter(Boolean) as string[]
+  const extras = [gun, g.dof !== 'off' && `${g.dof} depth of field`].filter(Boolean) as string[]
   return { word: g.graphics === 'max' ? 'max graphics' : 'your own graphics', rest: extras.length ? ` with ${extras.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : '' }
 })
 
 // --- The example beside a step, and its one-line caption
 const figure = computed(() => {
-  const l = look.value
+  const p = preset.value
   switch (at.value) {
-    case 'look': {
-      if (!isOwn.value || !l) return { name: `look-${pick.value}`, caption: `${l?.name ?? ''}, on the sample clip.` }
-      const c = CONTROLS.find(x => x.id === focus.value)
-      const called = unnamed.value ? 'your look' : l.name  // not under a name it cannot have
-      return c ? { name: exampleFor(c.id, l), caption: `${c.label}: ${says(c, l).toLowerCase()}, in ${called}.`, look: DRAWN.includes(c.id) ? l : undefined, sound: c.id === 'shots' }
-        : { name: 'effect-color-off', caption: `${cap(called)}, on the sample clip.`, look: l }
+    case 'preset': {
+      if (!isOwn.value || !p) return { name: `look-${pick.value}`, caption: `${p?.name ?? ''}, on the sample clip.` }
+      const called = unnamed.value ? 'your preset' : p.name, shown = exampleFor(focus.value, p)  // not under a name it cannot have
+      return focus.value ? { name: shown.name, caption: `${shown.caption}, in ${called}.` } : { name: 'still', caption: `${cap(called)}, on the sample clip.` }
     }
     case 'speed': return { name: `speed-${timing.value}`, caption: `${speedLabel.value}, on three kills with the Dual Berettas.` }
     case 'effects': case 'transitions': case 'clips': return null
     case 'guncam': return camOn.value ? { name: 'guncam-whole', caption: 'The gun cam, behind your gun.' } : { name: 'guncam-pov', caption: 'First person, your own view.' }
     case 'game': return shownGame.value ? { name: shownGame.value[0], caption: shownGame.value[1] }
-      : { name: gameExample('graphics', game.value.graphics), caption: game.value.graphics === 'max' ? 'Max graphics.' : 'Your own graphics.' }
-    default: return isOwn.value && l ? { name: 'effect-color-off', caption: 'The sample clip, cut your way.', look: l }
-      : { name: `look-${pick.value}`, caption: 'The sample clip, cut your way.' }
+      : { name: gameExample(game.value.graphics), caption: game.value.graphics === 'max' ? 'Max graphics.' : 'Your own graphics.' }
+    default: return isOwn.value && p ? { name: 'still', caption: `${p.name}, on the sample clip.` } : { name: `look-${pick.value}`, caption: 'The sample clip, cut your way.' }
   }
 })
 
 // --- Finish: the formats, and the choices as one sentence, each word a way back to its step
-const FORMATS: [string, string, string][] = [['vertical', 'Vertical', '1080×1920'], ['landscape', 'Landscape', '1920×1080']]
 const effectsOn = computed(() => groups.value.flatMap(g => g[1]))
 const sentence = computed(() => {
-  const l = look.value, all = effectsOn.value, kept = all.filter(isOn), ms = moves.value.map(m => m[0]), keptMoves = ms.filter(isOn)
+  const all = effectsOn.value, kept = all.filter(isOn), ms = moves.value.map(m => m[0]), keptMoves = ms.filter(hasMove)
   const count = (n: number, of: number, what: string) => n && of === 1 ? `one ${what.slice(0, -1)}` : n === of ? `all ${NUM[of]} ${what}` : n ? `${NUM[n]} of ${NUM[of]} ${what}` : `no ${what}`
   const way = !transitionsOn.value ? 'only hard cuts' : count(keptMoves.length, ms.length, 'transitions')
   return [
-    { text: 'They use ' }, { word: l?.name ?? '', step: 'look' as Step, what: 'the look' },
+    { text: 'They use ' }, { word: preset.value?.name ?? '', step: 'preset' as Step, what: 'the preset' },
     { text: timing.value === 'none' ? ' in ' : ' at ' }, { word: timing.value === 'none' ? 'real time' : speedName(timing.value), step: 'speed' as Step, what: 'the speed' },
     { text: timing.value === 'none' ? ', with ' : ' speed, with ' }, { word: count(kept.length, all.length, 'effects'), step: 'effects' as Step, what: 'the effects' }, { text: ', ' },
     { word: way, step: 'transitions' as Step, what: 'the transitions' }, ...transitionsOn.value ? [{ text: ' made from your clips' }] : [],
@@ -192,29 +198,25 @@ const sentence = computed(() => {
 
 /** Keeps the choices as the defaults and hands over to the main window. */
 async function finish() {
-  if (unnamed.value) return go('look')  // a name of its own first
+  if (unnamed.value) return go('preset')  // a name of its own first
   if (!captured.value.length) return go('clips')
   failed.value = ''
   try { await api('/capture', { json: capture.value }); await api('/game', { json: game.value }) } catch (e: any) { failed.value = e.message; return }
-  if (look.value) {
+  if (preset.value) {
     let id = pick.value
     if (isOwn.value) {
-      if (ownId && looks.mine.value[ownId]) looks.save(ownId, own.value!)
-      else ownId = looks.add(own.value!)
+      if (ownId && presets.mine.value[ownId]) presets.save(ownId, own.value!)
+      else ownId = presets.add(own.value!)
       id = ownId!
     }
-    looks.setDefault(id)
-    if (!(await flushLooks())) return  // not kept: the toast says why, and the window stays
-    localStorage.setItem('look', JSON.stringify({
-      timing: speed.value === 'auto' || speed.value === 'none' ? null : speed.value,
-      off: [...off.value, ...speed.value === 'none' ? ['speed'] : []],
-      formats: FORMATS.map(f => f[0]).filter(f => formats.value.includes(f)),
-    }))
+    presets.setDefault(id)
+    if (!(await flushPresets())) return  // not kept: the toast says why, and the window stays
   }
+  setFormats(formats.value)
   await invoke('setup_done').catch(() => {})
 }
 // why the step on the screen, or an earlier one, does not let the person go on
-const blocked = computed(() => (at.value === 'look' || !next.value) && unnamed.value ? 'Ready once your look has a name of its own'
+const blocked = computed(() => (at.value === 'preset' || !next.value) && unnamed.value ? 'Ready once your preset has a name of its own'
   : (at.value === 'clips' || !next.value) && !captured.value.length ? 'Ready once you pick at least one kind of clip'
     : !next.value && !formats.value.length ? 'Ready once you pick at least one format' : undefined)
 // the example as large as the window allows, 16:9: the height left by the header, footer, padding, caption and lane
@@ -250,37 +252,37 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
       >
         <p v-if="failed" role="alert" class="mb-3 text-sm text-error">{{ failed }}</p>
 
-        <template v-if="at === 'look' && !isOwn">
-          <h2 id="step-look" class="font-serif text-[30px] leading-[1.1] text-highlighted">Pick a look for your videos.</h2>
-          <p class="mt-1.5 mb-3.5 text-muted">It sets the speed, the effects, the cuts, the gun cam, the colour and the sound. Each plays its example beside it.</p>
+        <template v-if="at === 'preset' && !isOwn">
+          <h2 id="step-preset" class="font-serif text-[30px] leading-[1.1] text-highlighted">Pick a preset for your videos.</h2>
+          <p class="mt-1.5 mb-3.5 text-muted">It sets the speed, the effects, the transitions, the gun cam, the colour, the light and the sound. Each plays its example beside it.</p>
           <fieldset class="m-0 min-w-0 border-0 p-0">
-            <legend class="sr-only">Look</legend>
-            <label v-for="[id, label, desc] in LOOKS" :key="id" :class="radioRow">
-              <input type="radio" name="look" :checked="pick === id" :class="[box, 'mt-0.75']" @change="pickLook(id)">
+            <legend class="sr-only">Preset</legend>
+            <label v-for="[id, label, desc] in PRESETS" :key="id" :class="radioRow">
+              <input type="radio" name="preset" :checked="pick === id" :class="[box, 'mt-0.75']" @change="pickPreset(id)">
               <span :class="pick === id ? 'font-medium text-highlighted' : ''">{{ label }} <MontcsTag v-if="id !== 'own'" class="ms-1" /></span>
               <span class="col-start-2 text-[13px] leading-snug text-muted">{{ desc }}</span>
             </label>
           </fieldset>
-          <p class="mt-4 text-[13px] text-dimmed">Change it, or make more of your own, any time under Looks at the top of the editor.</p>
+          <p class="mt-4 text-[13px] text-dimmed">The next steps go through it. Change it, or make more of your own, any time under Presets at the top of the editor.</p>
         </template>
 
-        <template v-else-if="at === 'look' && own">
-          <h2 id="step-look" class="font-serif text-[30px] leading-[1.1] text-highlighted">Make your own look.</h2>
-          <BackButton class="mt-2.5" @click="pickLook('velocity')">Back to MontCS's looks</BackButton>
+        <template v-else-if="at === 'preset' && own">
+          <h2 id="step-preset" class="font-serif text-[30px] leading-[1.1] text-highlighted">Make your own preset.</h2>
+          <BackButton class="mt-2.5" @click="pickPreset('velocity')">Back to MontCS's presets</BackButton>
           <div class="mt-2 mb-2 grid gap-0.5">
-            <label for="setup-look-name" class="text-[13px] text-muted">Name</label>
+            <label for="setup-preset-name" class="text-[13px] text-muted">Name</label>
             <input
-              id="setup-look-name" v-model.trim="own.name" maxlength="40" autocomplete="off" spellcheck="false"
-              :aria-invalid="unnamed" aria-describedby="setup-look-name-says"
+              id="setup-preset-name" v-model.trim="own.name" maxlength="40" autocomplete="off" spellcheck="false"
+              :aria-invalid="unnamed" aria-describedby="setup-preset-name-says"
               class="h-9.5 border-0 border-b border-primary bg-transparent px-0.5 font-serif text-2xl text-highlighted outline-none"
             >
-            <p id="setup-look-name-says" role="alert" class="text-[13px] text-error empty:hidden">{{ nameSays }}</p>
+            <p id="setup-preset-name-says" role="alert" class="text-[13px] text-error empty:hidden">{{ nameSays }}</p>
           </div>
           <p class="mb-2.5 flex items-center gap-2 text-[13px] text-muted">
             Start from <UButton class="h-7 text-[13px]" @click="startFrom('velocity')">Velocity</UButton>
             or <UButton class="h-7 text-[13px]" @click="startFrom('cinematic')">Cinematic</UButton>
           </p>
-          <LookEditor :look="own" :focus="focus" @change="own = $event" @focus="focus = $event" />
+          <PresetEditor :preset="own" :focus="focus" @change="own = $event" @focus="focus = $event" />
         </template>
 
         <template v-else-if="at === 'speed'">
@@ -289,8 +291,8 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
           <fieldset class="m-0 min-w-0 border-0 p-0">
             <legend class="sr-only">Speed</legend>
             <label v-for="[id, label, desc] in SPEED_CHOICES" :key="id" :class="radioRow">
-              <input type="radio" name="speed" :checked="speed === id" :class="[box, 'mt-0.75']" @change="speed = id">
-              <span :class="speed === id ? 'font-medium text-highlighted' : ''">{{ label }}</span>
+              <input type="radio" name="speed" :checked="timing === id" :class="[box, 'mt-0.75']" @change="change({ speed: id })">
+              <span :class="timing === id ? 'font-medium text-highlighted' : ''">{{ label }}</span>
               <span class="col-start-2 text-[13px] leading-snug text-muted">{{ desc }}</span>
             </label>
           </fieldset>
@@ -301,13 +303,13 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
             <h2 id="step-effects" class="font-serif text-[30px] leading-[1.1] text-highlighted">Pick your effects.</h2>
             <UButton :icon="still ? 'i-lucide-play' : 'i-lucide-pause'" class="shrink-0" @click="still = !still">{{ still ? 'Play examples' : 'Pause examples' }}</UButton>
           </div>
-          <p class="mt-1.5 mb-3.5 text-muted">Each is shown by itself, as strong as in Velocity, and slowed down or close up where it is quick or small. Untick what you don't want.</p>
+          <p class="mt-1.5 mb-3.5 text-muted">Each is shown by itself, as strong as in Velocity or, where Velocity has none, at half strength, and slowed down or close up where it is quick or small. Tick what you want.</p>
           <fieldset v-for="[legend, ids] in groups" :key="legend" class="m-0 mb-3.5 min-w-0 border-0 border-t border-default p-0 pt-3">
             <legend :class="[kicker, 'float-left w-full pb-2.5']">{{ legend }}</legend>
             <div class="clear-left grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-x-4 gap-y-4">
               <div v-for="id in ids" :key="id">
                 <ExampleLoop
-                  :name="`pair-${id}`" :still="still" :tags="['BEFORE', 'AFTER']" :side="SHOWS[id]?.side" :sound="id === 'shots'" :class="!isOn(id) && 'opacity-45'"
+                  :name="`pair-${id}`" :still="still" :tags="['BEFORE', 'AFTER']" :side="SHOWS[id]?.side" :sound="id === 'shots'" :dim="!isOn(id)"
                   :label="`Example: ${state?.effects[id]}, before and after.`"
                 />
                 <label :class="[checkRow, 'mt-1']">
@@ -317,7 +319,6 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
               </div>
             </div>
           </fieldset>
-          <p v-if="lacks.length" class="text-[13px] text-dimmed">{{ look?.name }} has no {{ lacks.join(' or ') }} to switch.</p>
         </template>
 
         <template v-else-if="at === 'transitions'">
@@ -335,14 +336,14 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
             <legend :class="[kicker, 'float-left w-full pb-2.5']">Made from your clips</legend>
             <div :class="cards">
               <div v-for="[id, label] in moves" :key="id">
-                <ExampleLoop :name="`move-${id}`" :still="still" :label="`Example: ${label}.`" :class="transitionsOn && !isOn(id) && 'opacity-45'" />
+                <ExampleLoop :name="`move-${id}`" :still="still" :label="`Example: ${label}.`" :dim="transitionsOn && !hasMove(id)" />
                 <label :class="[checkRow, 'mt-1']">
-                  <input type="checkbox" :checked="isOn(id)" :class="box" @change="flip(id)">{{ label }}
+                  <input type="checkbox" :checked="hasMove(id)" :class="box" @change="flipMove(id)">{{ label }}
                 </label>
               </div>
             </div>
           </fieldset>
-          <p class="mt-3 text-[13px] text-dimmed">A video uses each at most {{ look?.uses === 1 ? 'once' : 'twice' }}, with ordinary transitions between.</p>
+          <p class="mt-3 text-[13px] text-dimmed">A video uses each at most {{ preset?.uses === 1 ? 'once' : 'twice' }}, with ordinary transitions between. {{ preset && movesSay(preset) }}</p>
         </template>
 
         <template v-else-if="at === 'guncam'">
@@ -391,12 +392,13 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
               >{{ p.word }}</button><template v-else>{{ p.text }}</template>
             </template>
           </p>
-          <p class="mt-4.5 text-[15px] leading-relaxed text-muted">Click a word to change it. After this, they are under Looks and Settings in the editor.</p>
+          <p class="mt-4.5 text-[15px] leading-relaxed text-muted">Click a word to change it. After this, they are under Presets and Settings in the editor.</p>
+          <p v-if="isOwn && from" class="mt-2 text-[15px] leading-relaxed text-muted">You changed {{ from }}, so this is a preset of your own. Click its name to give it another.</p>
           <fieldset class="m-0 mt-4.5 min-w-0 border-0 border-t border-default p-0 pt-3">
             <legend :class="[kicker, 'float-left w-full pb-1.5']">Formats</legend>
             <div class="clear-left grid grid-cols-2 gap-x-4">
               <label v-for="[id, label, size] in FORMATS" :key="id" :class="radioRow">
-                <input v-model="formats" type="checkbox" :value="id" :class="[box, 'mt-0.75']">
+                <input type="checkbox" :checked="formats.includes(id)" :class="[box, 'mt-0.75']" @change="formats = formatsWith(formats, id)">
                 <span>{{ label }}</span>
                 <span class="col-start-2 font-mono text-xs text-dimmed">{{ size }}</span>
               </label>
@@ -408,10 +410,8 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
 
       <figure v-if="figure" class="m-0 flex min-h-0 min-w-0 flex-col items-center justify-center px-7 py-5 max-[860px]:px-5">
         <div class="max-w-full" :style="{ width: exampleWidth }">
-          <ExampleVideo
-            v-if="ready" :name="figure.name" :label="`Example: ${figure.caption}`" :look="(figure as any).look" :sound="(figure as any).sound"
-            @progress="progress = $event"
-          />
+          <PresetExample v-if="ready && (at === 'preset' || figure.name === 'still')" :name="figure.name" :caption="figure.caption.slice(0, -1)" :preset="preset!" />
+          <ExampleVideo v-else-if="ready" :name="figure.name" :label="`Example: ${figure.caption}`" @progress="progress = $event" />
         </div>
         <figcaption class="mt-3 flex max-w-full min-w-0 items-baseline gap-3" :style="{ width: exampleWidth }">
           <span :class="[kicker, 'shrink-0']">Fig. {{ index + 1 }}</span>

@@ -10,11 +10,12 @@ const draft = shallowRef<any>(null)
 const problem = ref('')
 const stopped = ref('')  // why the engine is gone, once it is
 const selected = ref<string | null>(null)
-const openStep = ref<string | undefined>()  // what the masthead opened: the library page, or the looks or settings slideover
+const openStep = ref<string | undefined>()  // what the masthead opened: the library or the presets page, or the settings slideover
 // The library page: the shelf that is open, and what is picked on each (an id; a video by its name)
 export type Shelf = 'exports' | 'clips' | 'songs' | 'matches'
 const shelf = reactive<{ open: Shelf, exports: string | null, clips: string | null, matches: string | null }>({ open: 'exports', exports: null, clips: null, matches: null })
-watch(openStep, step => { if (step === 'library') preview.value?.pause() })
+const paged = computed(() => ['library', 'presets'].includes(openStep.value ?? ''))  // a page is in the editor's place
+watch(paged, on => { if (on) preview.value?.pause() })
 // The word of the column's sentence whose choices are open (DESIGN.md, The sentence); the timeline opens 'into' too.
 const openWord = ref<string | null>(null)
 // The platform whose safe zones show over the vertical picture (utils/zones.ts), kept for the next time
@@ -33,33 +34,38 @@ watch(volume, v => { localStorage.setItem('volume', String(v)); preview.value?.s
 const wanted = new Set<string>()
 // How long videos should be at least, as set in Settings. null: MontCS's own, a little over a minute (state.minimum).
 const length = ref<number | null>((import.meta.client && Number(localStorage.getItem('length'))) || null)
-// What the person decided. null means: decide for me. look: this video's look, by id (useLooks); null: the default one.
-// The timing, the effects switched off and the formats are the setup window's, for every video.
-const kept = () => { const { timing = null, off = [], formats = ['vertical'] } = JSON.parse((import.meta.client && localStorage.getItem('look')) || '{}'); return { timing, off, formats } }
+// The formats every video is made in, as set in Settings or the setup window.
+const keptFormats = (): string[] => JSON.parse((import.meta.client && localStorage.getItem('formats')) || '["vertical"]')
+const formats = ref(keptFormats())
+function setFormats(next: string[]) { formats.value = next; localStorage.setItem('formats', JSON.stringify(next)) }
+// What the person decided for this video. null means: decide for me. preset: by id (usePresets); null: the default one.
 const choice = reactive<any>({
-  song: null, drop: null, order: null, without: [], cuts: {}, cams: {}, emphasis: {}, seconds: null, look: null, ...kept(),
+  song: null, drop: null, order: null, without: [], cuts: {}, cams: {}, emphasis: {}, seconds: null, preset: null,
 })
 let toast: ReturnType<typeof useToast> | null = null
 let songId: string | null = null
 
-/** The look this video has: the one picked for it, else the default. */
-const lookId = () => {
-  const id = choice.look ?? useLooks().defaultId.value
-  return useLooks().get(id) ? id : 'velocity'
+/** The preset this video has: the one picked for it, else the default. */
+const presetId = () => {
+  const id = choice.preset ?? usePresets().defaultId.value
+  return usePresets().get(id) ? id : 'velocity'
 }
 /** Defaults changed in the setup window: the next video and this one, unless picked by hand, take them. */
 async function takeDefaults() {
-  await loadLooks().catch(() => {})
-  Object.assign(choice, kept())
+  await loadPresets().catch(() => {})
+  formats.value = keptFormats()
   plan()
 }
 // a replay (id~replay) is its clip again
 const clip = (id: string | null) => state.value?.clips.find((c: any) => c.id === id?.split('~')[0])
 const cut = (a: any, b: any) => `${a.id}>${b.id}`
 const named = (kind: string) => state.value.moves[kind] ?? state.value.ordinary[kind]
-const changed = computed(() => Boolean(choice.song || choice.drop != null || choice.order || choice.without.length || Object.keys(choice.cuts).length || Object.keys(choice.cams).length || Object.keys(choice.emphasis).length || choice.seconds != null || choice.look != null))
-/** What the engine is asked for: the choices, with this video's look and length, or else the default ones. */
-const asked = () => ({ ...choice, ...lookRequest(lookId(), state.value?.looks ?? {}), seconds: choice.seconds ?? length.value })
+const changed = computed(() => Boolean(choice.song || choice.drop != null || choice.order || choice.without.length || Object.keys(choice.cuts).length || Object.keys(choice.cams).length || Object.keys(choice.emphasis).length || choice.seconds != null || choice.preset != null))
+/** What the engine is asked for: the choices, with this video's preset and length, or else the default ones. */
+const asked = () => {
+  const { preset, ...chosen } = choice
+  return { ...chosen, ...presetRequest(presetId(), state.value?.looks ?? {}), formats: formats.value, seconds: choice.seconds ?? length.value }
+}
 /** A length as the page names it: Over a minute, 45 seconds, 1½ minutes. */
 const lengthName = (s: number) => s === state.value?.minimum ? 'Over a minute' : s === 90 ? '1½ minutes' : s % 60 ? `${s} seconds` : plural(s / 60, 'minute')
 
@@ -104,6 +110,7 @@ async function refresh() {
   polling = true
   try {
     state.value = await api('/state')
+    preview.value?.renew(state.value.copies)
     // what a new plan needs; a finished recording or gun cam job may have added only a gun cam, which the clips do not show,
     // and a preview job ends with the transitions its clips offer.
     // Not a failed gun cam job: the new plan would start it again, for ever
@@ -111,7 +118,7 @@ async function refresh() {
     const now = JSON.stringify([s.clips, s.songs, s.videos, s.matches, s.licensed, s.game, recorded])
     const names = s.videos.map((v: any) => v.name)
     if (videoNames && names.some((n: string) => !videoNames!.includes(n))) {
-      Object.assign(choice, { song: null, drop: null, order: null, without: [], cams: {}, emphasis: {}, seconds: null, look: null })  // the next video starts fresh
+      Object.assign(choice, { song: null, drop: null, order: null, without: [], cams: {}, emphasis: {}, seconds: null, preset: null })  // the next video starts fresh
       showIn('exports', names.find((n: string) => !videoNames!.includes(n)))
     }
     videoNames = names
@@ -181,14 +188,14 @@ const exportVideo = () => act(async () => {
   await api('/export', { json: { ...asked(), song: draft.value.song, order: order() } })
   await refresh()
 })
-const undo = () => { Object.assign(choice, { song: null, drop: null, order: null, without: [], cuts: {}, cams: {}, emphasis: {}, seconds: null, look: null }); plan() }
+const undo = () => { Object.assign(choice, { song: null, drop: null, order: null, without: [], cuts: {}, cams: {}, emphasis: {}, seconds: null, preset: null }); plan() }
 /** The clips in their order. Replays are not in it: they follow their clip. */
 const order = () => draft.value.shots.filter((s: any) => !s.parent).map((s: any) => s.id)
 
-/** Once clips are arranged by hand, the song and look they were arranged for stay. */
-function pin() { choice.song = draft.value.song; choice.look = lookId() }
-/** This video's look; null: the default one. */
-function setLook(id: string | null) { choice.look = id; plan() }
+/** Once clips are arranged by hand, the song and preset they were arranged for stay. */
+function pin() { choice.song = draft.value.song; choice.preset = presetId() }
+/** This video's preset; null: the default one. */
+function setPreset(id: string | null) { choice.preset = id; plan() }
 function move(id: string, to: number) {
   const ids = order(), from = ids.indexOf(id)
   if (from < 0 || to < 0 || to >= ids.length || to === from) return
@@ -257,8 +264,8 @@ function finishDownloads() {
 export function useMontage() {
   toast ??= useToast()
   return {
-    state, draft, problem, stopped, connect, offerUpdate, selected, openStep, shelf, showIn, openWord, safeZones, songInfo, preview, time, span, playState, volume, copying, choice, changed,
-    length, lengthName, setLength, setDefaultLength, lookId, setLook, takeDefaults,
+    state, draft, problem, stopped, connect, offerUpdate, selected, openStep, paged, shelf, showIn, openWord, safeZones, songInfo, preview, time, span, playState, volume, copying, choice, changed,
+    length, lengthName, setLength, setDefaultLength, presetId, setPreset, formats, setFormats, takeDefaults,
     api, act, refresh, plan, start, recordAgain, recordingAgain, exportVideo, undo, clip, cut, named,
     move, leaveOut, setNever, addSpare, setCut, setCam, setEmphasis, moveDrop, take, download,
   }

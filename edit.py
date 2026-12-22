@@ -55,33 +55,41 @@ PRESETS = {
         "zoom": 0.09, "flash": 0.22, "shake": 9,
         "transitions": [("smoothleft", 16), ("zoomin", 16), ("fadewhite", 10), ("hblur", 16), ("smoothup", 16)],
         "drop": ("fadewhite", 12), "repeat": 2, "shots": 0.55, "killfeed": 1, "guncam": ("switch", "rifle"),
-        "color": grade(1.08, 1.25, 1.06), "sharpen": "unsharp=5:5:0.5",
-        "vignette": "vignette=PI/7"},
+        "color": grade(1.08, 1.25, 1.06), "grade": [1.08, 1.25, 1.06, 0, 0], "sharpen": "unsharp=5:5:0.5",
+        "glow": 0, "shine": 0, "clarity": 0, "vignette": "vignette=PI/7"},
     "cinematic": {
         "timing": "glide", "shutter": 0.5,
         "zoom": 0.035, "flash": 0, "shake": 0,
         "transitions": [("fade", 2), ("fade", 2), ("fade", 24)],
         "drop": ("fade", 2), "repeat": 1, "shots": 0.4, "killfeed": 1, "guncam": ("replay", "rifle"),
-        "color": f"{grade(1.05, 0.88)},colorbalance=bs=0.04:rh=0.03:bh=-0.03",
-        "sharpen": "unsharp=5:5:0.3", "vignette": "vignette=PI/6"},
+        "color": f"{grade(1.05, 0.88)},colorbalance=bs=0.04:rh=0.03:bh=-0.03", "grade": [1.05, 0.88, 1.0, 1, 0],
+        "sharpen": "unsharp=5:5:0.3", "glow": 0, "shine": 0, "clarity": 0, "vignette": "vignette=PI/6"},
 }
 
-# MontCS's two looks as the look editor sets them: the page copies one to start a look of one's own, which the server
-# turns into a preset (look_preset there). zoom is a share of the picture, shake pixels, flash, tone, blur (the shutter),
-# sharpen, corners (of a quarter turn of vignette angle) and shots 0 to 1; cuts and drop are ORDINARY names, uses how
+# MontCS's two presets, as the page calls them and its editor sets them: the page copies one to start one of one's own.
+# In here and on the server a preset is a look, because what the planner makes of one is a preset already (PRESETS,
+# look_preset there). All a video is made with is in it, but its length, its formats and how CS2 records (game.py, capture.json).
+# The server does not know moves (the transitions made from clips that it uses) and killfeed (on vertical): they reach it
+# as effects switched off (look_off). zoom is a share of the picture, shake pixels, flash, tone, fade, glow, shine,
+# clarity, blur (the shutter), sharpen, corners (of a quarter turn of vignette angle) and shots 0 to 1; cuts and drop are ORDINARY names, uses how
 # many times a video may use each transition from clips, guncam a SHAPES name. A copy of Velocity looks as Velocity does.
 # Their names are theirs alone: no look of one's own takes one (reserved()), and they cannot be deleted.
 LOOKS = {
     "velocity": {"name": "Velocity", "speed": "snap", "zoom": 0.09, "shake": 9, "flash": 0.22,
                  "cuts": ["slide", "zoom", "white", "blur", "rise"], "drop": "white", "uses": 2, "guncam": "switch",
-                 "contrast": 1.08, "saturation": 1.25, "gamma": 1.06, "tone": 0, "blur": 0.7, "sharpen": 0.5,
-                 "corners": 4 / 7, "shots": 0.55},
+                 "contrast": 1.08, "saturation": 1.25, "gamma": 1.06, "tone": 0, "fade": 0, "glow": 0, "shine": 0,
+                 "corners": 4 / 7, "clarity": 0, "sharpen": 0.5, "blur": 0.7, "shots": 0.55,
+                 "moves": list(moves.MOVES), "killfeed": True},
     "cinematic": {"name": "Cinematic", "speed": "glide", "zoom": 0.035, "shake": 0, "flash": 0,
                   "cuts": ["cut", "dissolve"], "drop": "cut", "uses": 1, "guncam": "replay",
-                  "contrast": 1.05, "saturation": 0.88, "gamma": 1.0, "tone": 1, "blur": 0.5, "sharpen": 0.3,
-                  "corners": 2 / 3, "shots": 0.4},
+                  "contrast": 1.05, "saturation": 0.88, "gamma": 1.0, "tone": 1, "fade": 0, "glow": 0, "shine": 0,
+                  "corners": 2 / 3, "clarity": 0, "sharpen": 0.3, "blur": 0.5, "shots": 0.4,
+                  "moves": list(moves.MOVES), "killfeed": True},
 }
 LOOK_KEYS = {k for k in LOOKS["velocity"] if k != "name"}
+CLIENT_KEYS = {"moves", "killfeed"}  # what the server does not know
+# settings looks kept or shared before did not have yet
+ADDED = {"gamma": 1.0, "fade": 0, "glow": 0, "shine": 0, "clarity": 0, **{k: LOOKS["velocity"][k] for k in CLIENT_KEYS}}
 
 
 def reserved(name):
@@ -91,8 +99,8 @@ def reserved(name):
 
 # Effects that can be switched off. Each name is also the preset key it controls.
 EFFECTS = {"speed": "Speed changes", "shutter": "Motion blur", "zoom": "Zoom on kills", "shake": "Shake on kills",
-           "flash": "White flashes", "transitions": "Transitions", "color": "Colour grade", "sharpen": "Sharpening",
-           "vignette": "Dark corners", "shots": "Gunshot sounds",
+           "flash": "White flashes", "transitions": "Transitions", "color": "Colour grade", "glow": "Glow", "shine": "Shine",
+           "vignette": "Dark corners", "clarity": "Clarity", "sharpen": "Sharpening", "shots": "Gunshot sounds",
            "killfeed": "Killfeed on vertical", "guncam": "Gun cam on the drop"}
 # How a clip can use a free camera (guncam.py). A preset's "guncam" is what the drop clip gets, as (shape, angle).
 SHAPES = {"pov": "First person", "whole": "Gun cam", "switch": "Gun cam from the kill", "replay": "Replay after"}
@@ -103,29 +111,33 @@ ORDINARY = {"cut": CUT, "dissolve": ("fade", 24), "white": ("fadewhite", 10), "s
 FORMATS = ("landscape", "vertical")
 # What a look of one's own may hold: each number's range. The server checks the same (Look in its app.py).
 LOOK_RANGES = {"zoom": (0, 0.15), "shake": (0, 20), "flash": (0, 0.5), "contrast": (0.8, 1.3), "saturation": (0.5, 1.5),
-               "gamma": (0.8, 1.25), "tone": (0, 1), "blur": (0, 1), "sharpen": (0, 1), "corners": (0, 1), "shots": (0, 1)}
+               "gamma": (0.8, 1.25), **dict.fromkeys(("tone", "fade", "glow", "shine", "corners", "clarity", "sharpen", "blur", "shots"), (0, 1))}
 MOST_LOOKS = 100
 
 
 def check_look(look):
     """A look of one's own, as kept or as someone shared it: every setting there and usable, and a name that is not
     one of MontCS's. Returns it with only what a look holds."""
-    if not isinstance(look, dict) or not LOOK_KEYS - {"gamma"} <= set(look):
-        raise ValueError("That is not a look MontCS can read.")
+    if not isinstance(look, dict) or not LOOK_KEYS - set(ADDED) <= set(look):
+        raise ValueError("That is not a preset MontCS can read.")
     name = " ".join(str(look.get("name", "")).split())
     if not 0 < len(name) <= 40:
-        raise ValueError("A look needs a name of 40 characters at most.")
+        raise ValueError("A preset needs a name of 40 characters at most.")
     if reserved(name):
-        raise ValueError("Velocity and Cinematic are MontCS's own looks. Give yours another name.")
-    look = {"gamma": 1.0, **look, "name": name}
+        raise ValueError("Velocity and Cinematic are MontCS's own presets. Give yours another name.")
+    look = {**ADDED, **look, "name": name}
     number = lambda v, lo, hi: type(v) in (int, float) and lo <= v <= hi
-    cuts = look["cuts"]
+    some = lambda v, known: isinstance(v, list) and all(isinstance(x, str) and x in known for x in v) and len(set(v)) == len(v)
     if not (all(number(look[k], lo, hi) for k, (lo, hi) in LOOK_RANGES.items()) and look["speed"] in (*TIMINGS, "none")
-            and isinstance(cuts, list) and cuts and all(c in ORDINARY for c in cuts if isinstance(c, str))
-            and all(isinstance(c, str) for c in cuts) and len(set(cuts)) == len(cuts) and look["drop"] in ORDINARY
-            and type(look["uses"]) is int and look["uses"] in (1, 2) and look["guncam"] in SHAPES):
+            and some(look["cuts"], ORDINARY) and look["cuts"] and look["drop"] in ORDINARY and some(look["moves"], moves.MOVES)
+            and isinstance(look["killfeed"], bool) and type(look["uses"]) is int and look["uses"] in (1, 2) and look["guncam"] in SHAPES):
         raise ValueError(f"{name} has a setting MontCS cannot use.")
     return {k: look[k] for k in ("name", *sorted(LOOK_KEYS))}
+
+
+def look_off(look):
+    """What a look of one's own leaves out, as the effects the server is asked to switch off."""
+    return [m for m in moves.MOVES if m not in look["moves"]] + ([] if look["killfeed"] else ["killfeed"])
 
 
 def check_looks(kept):
@@ -133,15 +145,15 @@ def check_looks(kept):
     share a name, in any case or spacing."""
     looks, default = (kept.get("looks"), kept.get("default")) if isinstance(kept, dict) else (None, None)
     if not isinstance(looks, dict) or len(looks) > MOST_LOOKS or not all(re.fullmatch(r"own-[a-z0-9]{1,24}", i) for i in looks):
-        raise ValueError("Those are not looks MontCS can keep.")
+        raise ValueError("Those are not presets MontCS can keep.")
     checked = {i: check_look(look) for i, look in looks.items()}
     seen = set()
     for look in checked.values():
         if (name := look["name"].lower()) in seen:
-            raise ValueError(f"Two of your looks are called {look['name']}. Give one another name.")
+            raise ValueError(f"Two of your presets are called {look['name']}. Give one another name.")
         seen.add(name)
     if default not in (*LOOKS, *checked):
-        raise ValueError("The default look is not one of your looks.")
+        raise ValueError("The default preset is not one of your presets.")
     return {"looks": checked, "default": default}
 MIN_SECONDS, MAX_SECONDS = 61, 90  # a little over a minute, so rounding never drops an upload below it
 # How long a video should be at least: what the page offers, and what the server accepts. MIN_SECONDS is the default.
@@ -163,8 +175,8 @@ FEED_WIDTH, FEED_Y = 720, 250  # part of the row shown on vertical, and how far 
 # A clip's kill messages made big ("emphasis", for kills that are hard to see, through smoke or a wall): after each
 # kill the player's killfeed rows pop up: on vertical below the crosshair for CALLOUT seconds, on landscape in the place
 # of CS2's killfeed, for as long as that has them. Output pixels per killfeed pixel and
-# the top of the rows, per format. On vertical they stay clear of what TikTok covers. The clip goes without the small
-# killfeed, CS2's own at the top right too, which would say the same twice (hide_feed()). preview.js draws the same.
+# the top of the rows, per format. On vertical they stay clear of what TikTok covers, and the clip goes without the small
+# killfeed. On landscape CS2's own is hidden behind them, which would say the same twice (hide_feed()). preview.js draws the same.
 CALLOUT, CALLOUT_SIZE, CALLOUT_TOP = 1.5, {"landscape": 2.0, "vertical": 1.8}, {"landscape": 176, "vertical": 1150}
 CALLOUT_RIGHT = 1670  # on landscape: the top and right of what hide_feed() covers, so they lie over it
 EMPHASIS_TAGS = ("wallbang", "smoke")  # clips with these kills are emphasised unless the person says otherwise
@@ -370,20 +382,27 @@ def feed_bottom(shot, at):
     return HIDE_TOP + 10 + FEED_STEP * rows if rows else 0
 
 
+def covered(plane, top, end, columns):
+    """What to put over a part of a plane: the picture above and below it, mirrored into its place and blended."""
+    size = end - top
+    down = ((np.arange(size) + 0.5) / size)[:, None]
+    above = plane[np.abs(np.arange(top - 1, top - 1 - size, -1)), columns]  # abs: mirrored again at the top of the picture
+    below = plane[end:end + size, columns][::-1]
+    return above + (below.astype(np.float32) - above) * (down * down * (3 - 2 * down))
+
+
 def hide_feed(raw, bottom):
-    """A raw frame without CS2's killfeed: the picture above and below it, mirrored into its place and blended."""
+    """A raw frame without CS2's killfeed, covered()."""
     if not bottom:
         return raw
     raw, h = raw.copy(), len(raw) * 2 // 3 // W
     x0, x1 = HIDE_LEFT - HIDE_SOFT, HIDE_RIGHT + HIDE_SOFT
     for plane, sub in ((raw[:h * W].reshape(h, W), 1), *((c, 2) for c in raw[h * W:].reshape(2, h // 2, W // 2))):
-        top, end, part = HIDE_TOP // sub, bottom // sub, plane[:, x0 // sub:x1 // sub]
-        size, x = end - top, (np.arange(part.shape[1]) + 0.5) * sub
-        down = ((np.arange(size) + 0.5) / size)[:, None]
-        above, below = part[top - size:top][::-1], part[end:end + size][::-1]
-        new = above + (below.astype(np.float32) - above) * (down * down * (3 - 2 * down))
+        top, end, columns = HIDE_TOP // sub, bottom // sub, slice(x0 // sub, x1 // sub)
+        part = plane[top:end, columns]
+        x = (np.arange(part.shape[1]) + 0.5) * sub
         there = np.clip(np.minimum(x, x1 - x0 - x) / HIDE_SOFT, 0, 1)
-        part[top:end] = np.round(part[top:end] + (new - part[top:end]) * there).astype(np.uint8)
+        part[:] = np.round(part + (covered(plane, top, end, columns) - part) * there).astype(np.uint8)
     return raw
 
 
@@ -433,8 +452,45 @@ def with_callout(raw, shown, pop, vertical):
     return raw
 
 
-def look(preset):
-    return ",".join(preset[k] for k in ("color", "sharpen", "vignette") if preset[k]) or "null"
+def light(preset, vertical):
+    """The filters of a look's glow, shine and clarity, from 0 to 1 each, or an empty string. ui/app/utils/light.js draws
+    the same. Clarity and shine compare the picture's luma with a wide blur of it: clarity widens every difference, shine
+    lights up what is brighter than around it, more the brighter it is, so glints gain and even skies and walls do not.
+    Glow is what is brighter than 0.75, in its own colour, blurred and laid over the picture. Bright counts red most, then
+    green: orange muzzle flashes glow, and Dust2's sand is not washed out (tuned by eye on both).
+    The blurs are made at a quarter of the size, and the rest in YUV, where it costs a third of what it does in RGB."""
+    glow, shine, clarity = (preset.get(k, 0) for k in ("glow", "shine", "clarity"))  # get: a server from before them
+    if not (glow or shine or clarity):
+        return ""
+    w, h, near = (1080, 1920, 1080 / 608) if vertical else (W, H, 1)  # near: how much larger vertical shows the game
+    soft = [name for name, on in (("[f1]", clarity), ("[f2]", shine)) if on]
+    copies = ["[p]", "[s]", *(["[q]", "[r]"] if shine else [])]
+    graph = [f"split={len(copies)}{''.join(copies)}",
+             f"[s]scale={w // 4}:{h // 4}:flags=area{',split[g][f]' if glow and soft else '[g]' if glow else '[f]'}"]
+    now = "[p]"
+    if soft:
+        graph.append(f"[f]gblur=sigma={15 * near:g}:steps=3:planes=1,scale={w}:{h}:flags=bilinear"
+                     + (f",split{''.join(soft)}" if len(soft) > 1 else soft[0]))
+    if clarity:
+        graph.append(f"[p][f1]mix=inputs=2:weights='{1 + 0.8 * clarity:g} {-0.8 * clarity:g}':scale=1:planes=1[c]")
+        now = "[c]"
+    if shine:
+        graph += [f"[q][f2]mix=inputs=2:weights='{5 * shine:g} {-5 * shine:g}':scale=1:planes=1[d]",
+                  "[d][r]blend=c0_mode=multiply[e]", f"{now}[e]blend=c0_mode=screen[h]"]
+        now = "[h]"
+    if glow:
+        weigh, lift = ":".join(f"{c}r=0.5:{c}g=0.4:{c}b=0.1" for c in "rgb"), "'max(val-0.75*maxval,0)*4'"
+        chroma = f"'(val-128)*{2 * glow:g}+128'"
+        graph += ["[g]format=gbrp,split[g1][g2]", f"[g2]colorchannelmixer={weigh},lutrgb=r={lift}:g={lift}:b={lift}[g3]",
+                  f"[g1][g3]blend=all_mode=multiply,gblur=sigma={7 * near:g},scale={w}:{h}:flags=bilinear:out_color_matrix=bt709:out_range=tv,"
+                  f"format=yuv420p,lutyuv=y='(val-16)*{2 * glow:g}':u={chroma}:v={chroma}[g4]",
+                  f"{now}[g4]blend=c0_mode=screen:c1_mode=grainmerge:c2_mode=grainmerge[z]"]
+        now = "[z]"
+    return ";".join(graph).removesuffix(now)
+
+
+def look(preset, vertical):
+    return ",".join(f for f in (preset["color"], light(preset, vertical), preset["sharpen"], preset["vignette"]) if f) or "null"
 
 
 def find_kills(red, before=()):
@@ -472,8 +528,18 @@ def find_kills(red, before=()):
 
 
 def pokes(rows):
-    """The parts of killfeed rows that reach into the vertical crop, in half-size pixels: (top, end, left, width)."""
-    return [(top - 1, bottom + 2, left - 1, poke) for top, bottom, left in rows if (poke := (W + 608) // 4 - left + 2) > 0]
+    """The parts of killfeed rows that reach into the vertical crop, in half-size pixels: (top, end, left, right).
+    Rows right below each other are one part as far as both reach, so neither is mirrored into the other's place."""
+    edge, found = (W + 608) // 4 + 1, []
+    lefts = sorted({left - 1 for _, _, left in rows if left <= edge})
+    for x, right in zip(lefts, lefts[1:] + [edge]):
+        parts = []
+        for top, bottom, left in sorted(rows):
+            if left - 1 <= x:
+                start = parts.pop()[0] if parts and top - 1 <= parts[-1][1] + 2 else top - 1
+                parts.append((start, bottom + 2, x, right))
+        found += parts
+    return found
 
 
 def with_killfeed(frame, rows, vertical):
@@ -481,7 +547,7 @@ def with_killfeed(frame, rows, vertical):
 
     rows holds what was found in the frame before and is updated; start a clip with an empty list.
     vertical: a long row reaches into the vertical crop, where it would show a second time, cut off. Cover that bit
-    with a mirror image of the picture next to it. The landscape picture shows all of the row.
+    with the picture around it, covered(). The landscape picture shows all of the row.
     """
     frame = frame.copy()
     planes = [frame[:W * H].reshape(H, W), *frame[W * H:].reshape(2, H // 2, W // 2)]
@@ -497,10 +563,10 @@ def with_killfeed(frame, rows, vertical):
                 plane[scale * top:scale * (top + height), scale * left:scale * right]
         # the outline can start on the second of the two picture lines that share a colour line
         mask[2 * y + 1:2 * (y + height) - 1, 2 * out:2 * (out + width)] = 255
-    for top, end, left, width in pokes(rows) if vertical else ():
+    for top, end, left, right in pokes(rows) if vertical else ():
         for plane, scale in zip(planes, (2, 1, 1)):
-            part, at, size = plane[scale * top:scale * end], scale * left, scale * width
-            part[:, at:at + size] = part[:, at - size:at][:, ::-1].copy()
+            columns = slice(scale * left, scale * right)
+            plane[scale * top:scale * end, columns] = np.round(covered(plane, scale * top, scale * end, columns))
     grey = np.full((FEED_H // 2, W // 2), 128, np.uint8)
     return np.concatenate([planes[0].ravel(), strips[0].ravel(), mask.ravel(), planes[1].ravel(), strips[1].ravel(),
                            grey.ravel(), planes[2].ravel(), strips[2].ravel(), grey.ravel()])
@@ -513,18 +579,18 @@ def for_preview(frame, rows):
     whole = with_killfeed(frame, rows, False)
     if not pokes(rows):
         return whole
-    covered, h = with_killfeed(frame, list(rows), True), H + 2 * FEED_H
+    cropped, h = with_killfeed(frame, list(rows), True), H + 2 * FEED_H
     mask = np.zeros((H, W), np.uint8)
-    for top, end, left, width in pokes(rows):
-        mask[2 * top:2 * end, 2 * left:2 * (left + width)] = 255
+    for top, end, left, right in pokes(rows):
+        mask[2 * top:2 * end, 2 * left:2 * right] = 255
     x0, x1, y0, y1 = REACH
     split = y0 + 168  # a multiple of 4, so colours stay in place at half the size
     for top, bottom, at in ((y0, split, 0), (split, y1, 1400)):
         box = np.s_[top:bottom, x0:x1]
         luma = whole[:h * W].reshape(h, W)
-        luma[H:H + bottom - top, at:at + x1 - x0] = covered[:h * W].reshape(h, W)[box]
+        luma[H:H + bottom - top, at:at + x1 - x0] = cropped[:h * W].reshape(h, W)[box]
         luma[H + FEED_H:H + FEED_H + bottom - top, at:at + x1 - x0] = mask[box]
-        for to, plane in zip(*(f[h * W:].reshape(2, h // 2, W // 2) for f in (whole, covered))):
+        for to, plane in zip(*(f[h * W:].reshape(2, h // 2, W // 2) for f in (whole, cropped))):
             to[H // 2:(H + bottom - top) // 2, at // 2:(at + x1 - x0) // 2] = plane[top // 2:bottom // 2, x0 // 2:x1 // 2]
     return whole
 
@@ -534,8 +600,8 @@ def picture(preset, vertical, strips=False):
     the killfeed strips below the game picture (with_killfeed())."""
     game = f"crop={W}:{H}:0:0," if strips else ""
     if not vertical:
-        return game + look(preset)
-    to_vertical = f"crop=608:1080,scale=1080:1920:flags=lanczos,setsar=1,{look(preset)}"
+        return game + look(preset, False)
+    to_vertical = f"crop=608:1080,scale=1080:1920:flags=lanczos,setsar=1,{look(preset, True)}"
     if not preset["killfeed"]:
         return game + to_vertical
     return (f"split=3[game][feed][mask];[game]crop={W}:{H}:0:0,{to_vertical}[base];"
@@ -619,9 +685,9 @@ def render_shot(shot, preset, first, last, out, vertical, before=None):
     rows, old_rows, previous = [], [], None
 
     def prepared(image, shot, rows, k, stop=None):
-        """A clip's picture for frame k, with the killfeed strips, and without CS2's killfeed where the big one replaces it."""
+        """A clip's picture for frame k, with the killfeed strips, and without CS2's killfeed while the big one lies over it."""
         image = with_killfeed(image, rows, vertical) if feed else image
-        if not shot.get("feed"):
+        if vertical or not rows or not shot.get("feed"):  # no rows: no big one either
             return image
         at = remap(shot, preset, np.array([(first + k) / OUT_FPS]))[0]
         return hide_feed(image, feed_bottom(shot, min(at, stop or at)))

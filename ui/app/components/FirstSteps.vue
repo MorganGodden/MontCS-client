@@ -5,7 +5,7 @@ const now = computed(() => next.value.kind === 'song' ? 0 : 1)
 const steps = [
   { title: 'Add a song', text: 'Your clips are cut to its beat. Search for one on the right, use a file, or drop one on this window.' },
   { title: 'Get your matches', text: 'MontCS downloads your recent matchmaking games from Steam, picks your best clips and records them. CS2 opens by itself, so close it first.' },
-  { title: 'Play it, then export', text: 'Change the song, the look or the clips if you like. It all shows up right away.' },
+  { title: 'Play it, then export', text: 'Change the song, the preset or the clips if you like. It all shows up right away.' },
 ]
 </script>
 

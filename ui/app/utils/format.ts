@@ -39,5 +39,5 @@ export const matchName = (m: any) => [mapName(m.map), shortDate(m.date), m.score
 const videoParts = (v: any) => v.name.match(/^(\S+) (\d+)\.(\d+)\S* (.+)$/) ?? []
 /** A finished video by when it was made, which is its file's name: "13 Dec, 10:15". */
 export const videoTitle = (v: any) => { const [, day, hour, minute] = videoParts(v); return day ? `${shortDate(day + 'T12:00')}, ${hour}:${minute}` : v.name }
-/** The look in an old video's file name, for one without notes. */
+/** The preset in an old video's file name, for one without notes. */
 export const videoStyle = (v: any) => { const style = videoParts(v)[4] ?? ''; return style.replace(/^./, (x: string) => x.toUpperCase()) }

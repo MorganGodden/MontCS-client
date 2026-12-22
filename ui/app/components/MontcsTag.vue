@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The tag on MontCS's own looks, Velocity and Cinematic (DESIGN.md, Looks): they come with MontCS, keep their names
-// (no look of one's own can take one), and cannot be changed or deleted, only duplicated.
+// The tag on MontCS's own presets, Velocity and Cinematic (DESIGN.md, Presets): they come with MontCS, keep their names
+// (none of one's own can take one), and cannot be changed or deleted, only duplicated.
 </script>
 
 <template>

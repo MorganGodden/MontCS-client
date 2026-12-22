@@ -35,7 +35,8 @@ def clips(ready=True, used=()):
              "weapons": ["AWP" if i == 0 else "AK-47"], "tags": ["wallbang"] if i == 0 else ["2x headshot"], "score": 4 - i,
              "used": i == 2, "file": f"s{i}.mp4", "reused": i == 1, "seconds": 6, "captured": False, "never": i == 1, "recorded": i != 1, "made": 1797000000, "outdated": False, "ready": False, "failed": False} for i in range(3)]
     return out
-GAME = {"graphics": "mine", "gun": "mine", "dof": "off", "glow": False}  # DEFAULT in game.py
+REST = {"moves": ["scope", "portal", "dive", "radar", "flick", "gun", "burn"], "killfeed": True}  # of every preset
+GAME = {"graphics": "mine", "gun": "mine", "dof": "off"}  # DEFAULT in game.py
 BASE = {
     "matches": [{"id": "m1", "map": "de_dust2", "date": "2026-12-10", "mode": "premier", "score": [13, 9], "seconds": 1900, "code": "CSGO-aaaaa"}], "songs": [{"id": "s1", "name": "Night Drive", "file": "s1.wav", "uses": 2},
                                                                              {"id": "s2", "name": "Low Light (Official Video)", "file": "s2.wav", "uses": 0}],
@@ -46,18 +47,18 @@ BASE = {
     "game": GAME,
     "jobs": [], "sizes": [10, 25, 50], "links": True, "licensed": True, "minimum": 61, "maximum": 90, "lengths": [30, 45, 61, 90, 120, 180],
     "effects": {"speed": "Speed changes", "shutter": "Motion blur", "zoom": "Zoom on kills", "shake": "Shake on kills", "flash": "White flashes",
-                "transitions": "Transitions", "color": "Colour grade", "vignette": "Dark corners", "shots": "Gunshot sounds", "guncam": "Gun cam on the drop"},
+                "transitions": "Transitions", "color": "Colour grade", "glow": "Glow", "shine": "Shine", "clarity": "Clarity", "vignette": "Dark corners", "sharpen": "Sharpening", "shots": "Gunshot sounds", "killfeed": "Killfeed on vertical", "guncam": "Gun cam on the drop"},
     "moves": {"scope": "Through the scope", "portal": "Victim portal", "dive": "Target dive", "gun": "Gun stays", "burn": "Muzzle burn"},
     "ordinary": {"cut": "Hard cut", "dissolve": "Dissolve", "white": "White flash", "slide": "Slide"},
     "shapes": {"pov": "First person", "whole": "Gun cam"}, "angles": {"rifle": "Behind the gun", "face": "Facing the player"},
     "styles": {"velocity": ["speed", "shutter", "zoom", "shake", "flash", "transitions", "color", "shots"], "cinematic": ["speed", "shutter", "transitions", "color", "vignette"]},
     # edit.py's LOOKS and TIMINGS
     "looks": {"velocity": {"name": "Velocity", "speed": "snap", "zoom": 0.09, "shake": 9, "flash": 0.22, "cuts": ["slide", "zoom", "white", "blur", "rise"],
-                           "drop": "white", "uses": 2, "guncam": "switch", "contrast": 1.08, "saturation": 1.25, "gamma": 1.06, "tone": 0, "blur": 0.7,
-                           "sharpen": 0.5, "corners": 4 / 7, "shots": 0.55},
+                           "drop": "white", "uses": 2, "guncam": "switch", "contrast": 1.08, "saturation": 1.25, "gamma": 1.06, "tone": 0, "fade": 0, "glow": 0, "shine": 0, "clarity": 0, "blur": 0.7,
+                           "sharpen": 0.5, "corners": 4 / 7, "shots": 0.55, **REST},
               "cinematic": {"name": "Cinematic", "speed": "glide", "zoom": 0.035, "shake": 0, "flash": 0, "cuts": ["cut", "dissolve"], "drop": "cut",
-                            "uses": 1, "guncam": "replay", "contrast": 1.05, "saturation": 0.88, "gamma": 1.0, "tone": 1, "blur": 0.5, "sharpen": 0.3,
-                            "corners": 2 / 3, "shots": 0.4}},
+                            "uses": 1, "guncam": "replay", "contrast": 1.05, "saturation": 0.88, "gamma": 1.0, "tone": 1, "fade": 0, "glow": 0, "shine": 0, "clarity": 0, "blur": 0.5, "sharpen": 0.3,
+                            "corners": 2 / 3, "shots": 0.4, **REST}},
     "timings": {"snap": {"speed": 1.2, "min": 0.5, "max": 2.2, "kill": 0.5, "hold": 0.07, "ease": 0.16, "cruise": 1.0, "burst": 4.5, "at": 0.42, "lead": 2, "lead_speed": 1.4},
                 "glide": {"speed": 1.05, "min": 0.6, "max": 1.6, "kill": 0.65, "hold": 0.05, "ease": 0.45, "cruise": 1.05, "burst": 2.0, "at": 0.45, "lead": 3, "lead_speed": 1.05},
                 "impact": {"speed": 0.9, "min": 0.5, "max": 1.6, "kill": 0.5, "hold": 0.22, "ease": 0.09, "cruise": 1.0, "burst": 3.0, "at": 0.5, "lead": 3, "lead_speed": 1.0},
@@ -70,7 +71,7 @@ def clip_details(i):
     gun = [{"shape": s, "angle": "rifle", **FACTS, "file": f"{i}_{s}.mp4"} for s in ("whole", "switch")] if i == "c0" else []
     first = {"shape": "pov", "angle": None, **(FACTS if i != "c1" else {"file": "c1.mp4", "size": 9, "made": 1797000000, "failed": "The file is there, but MontCS could not read it."})}
     for r in (first, *gun):
-        r.update(game=GAME | ({"graphics": "max", "dof": "soft", "glow": True} if i in ("c1", "c3") else {}), outdated=i in ("c1", "c3"))
+        r.update(game=GAME | ({"graphics": "max", "dof": "soft"} if i in ("c1", "c3") else {}), outdated=i in ("c1", "c3"))
     return {"demo": "match730_1.dem", "start": 6400, "end": 6912, "tick": 64, "kills": [2.9, 4.2], "recordings": [] if i == "s1" else [first, *gun],
             "failed": [{"angle": None, "why": "CS2 could not play it back."}] if i == "s1" else []}
 def video_details(name):
@@ -98,7 +99,7 @@ SCENARIOS = {
     "signed-out": dict(BASE, licensed=False, clips=[]),
 }
 scenario = "ready"
-LOOKS = {"looks": {}, "default": None, "kept": False}  # the person's own looks, kept until the scenario changes
+LOOKS = {"looks": {}, "default": None, "kept": False}  # the person's own presets, kept until the scenario changes
 
 SONG = {"beats": [i * 0.5 for i in range(400)], "bars": list(range(0, 400, 4)), "duration": 200, "drop": 120,
         "peaks": [abs(math.sin(i / 7)) * 0.8 + 0.1 for i in range(1000)]}

@@ -3,6 +3,8 @@
 // The frames are decoded here (WebCodecs), not played by <video> elements: in WebKitGTK, the app's webview, those
 // suspend themselves, seek slowly and hand WebGL stale or black frames, which showed as freezes and glitches.
 
+import {CORNERED, GRADED, Light} from './light.js'
+
 /** Source seconds for song time t, read off the curve that curve() in edit.py made: one value per frame. */
 /** How much a shot's big kill messages show at music time t, from 0 to 1, and how much larger than at rest they
  * are: callout() in edit.py. */
@@ -20,7 +22,7 @@ export function feedBottom(shot, at) {
   return rows ? 186 + 34 * rows : 0
 }
 
-/** The angle of a preset's dark corners, in radians. MontCS's looks write it as a part of PI ("vignette=PI/7"), a look
+/** The angle of a preset's dark corners, in radians. MontCS's presets write it as a part of PI ("vignette=PI/7"), a look
  * of one's own as a number ("vignette=0.448799"). */
 export function corners(vignette) {
   const [, part, number] = /=(PI\/)?([\d.]+)/.exec(vignette || '') ?? [, '', 0]
@@ -55,10 +57,13 @@ uniform vec4 moveA, moveB;   // zoom margin, shift x, shift y, flash
 uniform vec4 calloutA, calloutB;
 uniform float hasA, hasB, progress, vertical, killfeed, vignette;
 uniform int mix_;
-uniform vec4 grade;          // contrast, saturation, gamma, cool tint
+uniform vec4 grade;          // contrast, saturation, gamma, tone
+uniform float fade;
 const float GAME = 1080. / 1420., FEED = 170. / 1420.;
 
 const vec2 SIZE = vec2(1920., 1080.);
+${GRADED}
+${CORNERED}
 
 vec3 game(sampler2D tex, vec4 call, vec2 at) {
   at.y = clamp(at.y, .001, .999);
@@ -70,7 +75,8 @@ vec3 game(sampler2D tex, vec4 call, vec2 at) {
     c = mix(c, texture2D(tex, t).rgb, smoothstep(.4, .6, texture2D(tex, t + vec2(0., FEED)).r));
   }
   float there = min(p.x - 1006., 1670. - p.x) / 24.;
-  if (there > 0. && p.y > 176. && p.y < call.w) {  // hide_feed() in edit.py
+  // hide_feed() in edit.py: on landscape, while the mask has a first row, so a big one lies over it
+  if (vertical < .5 && there > 0. && p.y > 176. && p.y < call.w && texture2D(tex, vec2(.5, GAME + FEED + 16. / 1420.)).r > .5) {
     vec3 above = texture2D(tex, vec2(p.x, 352. - p.y) / vec2(1920., 1420.)).rgb, below = texture2D(tex, vec2(p.x, 2. * call.w - p.y) / vec2(1920., 1420.)).rgb;
     c = mix(c, mix(above, below, smoothstep(176., call.w, p.y)), min(there, 1.));
   }
@@ -98,11 +104,7 @@ vec3 finish(sampler2D tex, vec3 c, vec2 at, vec4 call) {
       c = mix(c, texture2D(tex, t).rgb, smoothstep(.4, .6, texture2D(tex, t + vec2(0., FEED)).r) * call.x);
     }
   }
-  c = (c - .5) * grade.x + .5;
-  float grey = dot(c, vec3(.2126, .7152, .0722));
-  c = mix(vec3(grey), c, grade.y);
-  c = pow(clamp(c, 0., 1.), vec3(1. / grade.z));
-  c += grade.w * vec3(.03 * grey, 0., .04 * (1. - grey) - .03 * grey);
+  c = graded(c, grade, fade);
   if (vertical > .5 && killfeed > .5 && call.z < .5) {  // the big messages replace it
     vec2 f = vec2(at.x, (at.y * 1920. - 250.) / 255.);
     if (f.y > 0. && f.y < 1.) {
@@ -238,10 +240,7 @@ void main() {
     for (int i = 0; i < 12; i++) { vec2 at = vec2(clamp(uv.x + spread * (float(i) / 11. - .5), 0., 1.), uv.y); c += mix(A(at), B(at), p); }
     c /= 12.;
   } else c = mix(A(uv), B(uv), p);
-  vec2 d = uv - .5;
-  if (vertical > .5) d.x *= 608. / 1920.;
-  float fall = cos(min(length(d) / .707 * vignette, 1.5));
-  gl_FragColor = vec4(c * fall * fall * fall * fall, 1.);
+  gl_FragColor = vec4(cornered(clamp(c, 0., 1.), uv, vertical, vignette), 1.);
 }`
 
 /** One clip's frames, decoded on demand from its preview file, as the index from the engine describes them. */
@@ -318,11 +317,12 @@ export class Preview {
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader))
       gl.attachShader(program, shader)
     }
+    gl.bindAttribLocation(program, 0, 'p')
     gl.linkProgram(program); gl.useProgram(program)
+    view.program = program
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-    const p = gl.getAttribLocation(program, 'p')
-    gl.enableVertexAttribArray(p); gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0)
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
     const uniform = view.uniform = name => gl.getUniformLocation(program, name)
     view.textures = [0, 1, 2].map(unit => {
       const texture = gl.createTexture()
@@ -356,8 +356,22 @@ export class Preview {
     this.onTime(this.time)
   }
 
+  /** copies: when the app made each preview file, by name. The ones it made again since the last time are loaded again;
+   * until they are here, the picture stays as it is. */
+  renew(copies = {}) {
+    const old = this.copies ?? copies, again = Object.keys(copies).filter(name => old[name] && old[name] !== copies[name])
+    this.copies = {...old, ...copies}  // with the ones gone for now: they may come back as others
+    for (const name of again) {
+      const url = `/files/preview/${name}`, id = name.slice(0, -4)
+      this.files.delete(url)
+      for (const view of this.views) if (view.shown === url) view.shown = null
+      if (name.endsWith('.mp4')) { this.files.delete(this.clipFiles(id)[2]); this.clips.get(id)?.close(); this.clips.delete(id) }
+    }
+    if (again.length && this.line) this.prefetch()
+  }
+
   // --- Files
-  // Everything is downloaded completely and kept.
+  // Everything is downloaded completely and kept, until the app makes it again.
   /** The file as decoded sound or picture, a clip's bytes, or its frame index. Each is fetched once. */
   file(url) {
     if (!this.files.has(url)) {
@@ -547,12 +561,17 @@ export class Preview {
     }
     if (next) this.follow(next, next.times[0] - next.transition[1] / 2 / FPS)  // its first frames, decoded before they are needed
     for (const [id, clip] of this.clips) if (!active.some(s => s?.id === id) && next?.id !== id) { clip.close(); this.clips.delete(id) }
-    const number = (key, otherwise) => Number((preset.color || '').match(new RegExp(`${key}=([\\d.]+)`))?.[1] ?? otherwise)
-    uniform('grade', number('contrast', 1), number('saturation', 1), number('gamma', 1), /colorbalance/.test(preset.color) ? 1 : 0)
-    uniform('vignette', corners(preset.vignette))
+    const [contrast, saturation, gamma, tone, fade] = preset.color && preset.grade || [1, 1, 1, 0, 0]
+    uniform('grade', contrast, saturation, gamma, tone); uniform('fade', fade)
+    // glow, shine and clarity are drawn over the whole picture, and the dark corners after them
+    const {glow = 0, shine = 0, clarity = 0} = preset, vignette = corners(preset.vignette)
+    const sharpen = Number(/^unsharp=5:5:([\d.]+)$/.exec(preset.sharpen || '')?.[1] ?? 0), light = glow || shine || clarity || sharpen
+    uniform('vignette', light ? 0 : vignette)
     uniform('killfeed', preset.killfeed ? 1 : 0); uniform('vertical', view.vertical ? 1 : 0); uniform('progress', progress)
     gl.uniform1i(view.uniform('mix_'), MOVES[name] ?? MIXES.indexOf(name))
-    gl.viewport(0, 0, view.canvas.width, view.canvas.height)
+    if (light) (view.light ??= new Light(gl, view.vertical)).begin()
+    else gl.viewport(0, 0, view.canvas.width, view.canvas.height)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    if (light) { view.light.end({glow, shine, clarity, sharpen, vignette}); gl.useProgram(view.program) }
   }
 }

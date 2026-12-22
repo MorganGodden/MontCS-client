@@ -100,34 +100,64 @@ try {
   await page.keyboard.press('Escape')
   await step('the key', () => page.getByRole('button', { name: 'Key' }).click())
   await page.keyboard.press('Escape')
-  for (const name of ['Looks', 'Settings']) {
-    await step(`the ${name} slideover`, () => page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click())
-    if (name === 'Looks') {
-      await step('the Looks slideover, editing a look of your own', () => page.getByRole('button', { name: 'New look' }).click())
-      await step('the Looks slideover, a setting of the look picked', () => page.getByRole('slider', { name: 'Zoom' }).focus())
-      await step('the Looks slideover, a name MontCS keeps', async () => {
-        await page.getByLabel('Name of this look').fill('velocity'); await page.getByLabel('Name of this look').press('Enter')
-      })
-      const name = page.getByLabel('Name of this look')
-      await name.fill('')  // what is typed stays as typed, also while it cannot be kept
-      if (await name.inputValue() !== '') throw new Error('the name came back while it was being changed')
-      await name.pressSequentially('Night'); await name.press('Enter')
-      await step('the Looks slideover, with a look of your own', () => page.getByRole('button', { name: 'Done' }).click())
-      await page.getByRole('heading', { name: 'Night', exact: true }).waitFor({ timeout: 3000 })
-      await step('the Looks slideover, adding a look someone shared', () => page.getByRole('button', { name: 'Add a look someone shared' }).click())
-      await step('the Looks slideover, a shared look that cannot be read', async () => {
-        await page.getByLabel('Paste the look someone shared with you').fill('{"not": "a look"}')
-        await page.getByRole('button', { name: 'Add look' }).click()
-      })
-      await step('the look word\'s choices, with a look of your own', async () => {
-        await page.keyboard.press('Escape'); await page.waitForTimeout(300)
-        await page.locator('aside p button[aria-label*="the look"]').click()
-      })
-      await page.keyboard.press('Escape')
-      continue
-    }
-    await page.keyboard.press('Escape'); await page.waitForTimeout(300)
-  }
+  await step('the Settings slideover', () => page.getByRole('button', { name: /^Settings/ }).first().click())
+  const tick = name => page.getByRole('checkbox', { name }), sets = () => page.evaluate(() => localStorage.getItem('formats'))
+  if (await tick(/^Vertical/).isEnabled()) { failed++; console.log('✗ the last format can be switched off') }
+  await step('the Settings slideover: both formats', () => tick(/^Landscape/).check())
+  if (await sets() !== '["vertical","landscape"]') { failed++; console.log('✗ the formats picked are not kept') }
+  await tick(/^Landscape/).uncheck()
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300)
+  const settings = page.getByRole('region', { name: 'Settings' })
+  await step('the presets: one of MontCS\'s', () => page.getByRole('button', { name: 'Presets', exact: true }).click())
+  if (await settings.getByRole('slider', { name: 'Zoom' }).isEnabled()) { failed++; console.log('✗ one of MontCS\'s own presets can be changed') }
+  await step('the presets: one of your own', () => page.getByRole('button', { name: 'New preset' }).click())
+  await step('the presets: glow', () => settings.getByRole('slider', { name: 'Glow' }).fill('60'))
+  // what moves shows in a small popover over what is pointed at; what a picture can show (zoom) is on the still instead
+  await settings.locator('label[for="preset-zoom"]').hover(); await page.waitForTimeout(600)
+  if (await page.getByRole('region', { name: 'Example of Zoom' }).count()) { failed++; console.log('✗ zoom, which the still shows, has a popover') }
+  await step('the presets: a loop in a popover', () => settings.getByLabel('Speed').hover())
+  const pops = page.getByRole('region', { name: 'Example of Speed' }), select = await settings.getByLabel('Speed').boundingBox(), pop = await pops.boundingBox()
+  if (!pop || pop.width > 300 || pop.y + pop.height > select.y + 2 || Math.abs(pop.x + pop.width / 2 - (select.x + select.width / 2)) > 4) { failed++; console.log('✗ the popover is not small and over the control pointed at', pop, select) }
+  await page.mouse.move(5, 5); await pops.waitFor({ state: 'hidden', timeout: 3000 })
+  await settings.getByRole('slider', { name: 'Shake' }).focus()
+  await page.getByRole('region', { name: 'Example of Shake' }).waitFor({ timeout: 3000 })
+  await settings.getByRole('slider', { name: 'Glow' }).focus()
+  await page.getByRole('region', { name: 'Example of Shake' }).waitFor({ state: 'hidden', timeout: 3000 })
+  const shown = page.locator('figure'), flip = shown.getByRole('button', { name: 'Show before' }), drawing = () => shown.locator('canvas').evaluate(c => c.toDataURL())
+  const after = await drawing()
+  await step('the presets: the example before', () => flip.click())
+  if (await flip.getAttribute('aria-pressed') !== 'true' || !(await shown.getByText('BEFORE').isVisible())) { failed++; console.log('✗ a click on the example does not show the before') }
+  // the stand-in engine has no examples; with real ones, the still is there to compare
+  if (await shown.locator('canvas').isVisible() && await drawing() === after) { failed++; console.log('✗ the example looks the same before') }
+  await flip.click()
+  if (await flip.getAttribute('aria-pressed') !== 'false') { failed++; console.log('✗ another click does not bring the after back') }
+  await flip.click(); await page.mouse.move(5, 5)
+  if (await flip.getAttribute('aria-pressed') !== 'false' || await drawing() !== after) { failed++; console.log('✗ leaving the example does not bring the after back') }
+  await step('the presets: a transition from clips left out', () => settings.getByRole('button', { name: 'Map flight' }).click())
+  await settings.getByLabel('Speed').selectOption('none')
+  await settings.getByText('With no speed changes, only Map flight can be used.').waitFor({ timeout: 3000 })
+  await step('the presets: no speed changes', () => settings.getByRole('button', { name: 'Map flight' }).scrollIntoViewIfNeeded())
+  await step('the presets: the killfeed on vertical', () => settings.getByRole('radio', { name: 'Off', exact: true }).check())
+  const name = page.getByLabel('Name of this preset')
+  await step('the presets: a name MontCS keeps', async () => { await name.fill('velocity'); await name.press('Enter') })
+  await name.fill('')  // what is typed stays as typed, also while it cannot be kept
+  if (await name.inputValue() !== '') throw new Error('the name came back while it was being changed')
+  await name.pressSequentially('Night'); await name.press('Enter')
+  await page.getByRole('navigation', { name: 'Your presets' }).getByRole('button', { name: /^Night/ }).waitFor({ timeout: 3000 })
+  await step('the presets: adding a shared one', () => page.getByRole('button', { name: 'Add a shared preset' }).click())
+  await step('the presets: a shared one that cannot be read', async () => {
+    await page.getByLabel('Paste the preset someone shared with you').fill('{"not": "a preset"}')
+    await page.getByRole('button', { name: 'Add preset' }).click()
+  })
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  const [drawn] = await Promise.all([page.waitForRequest(/\/draft/), page.getByRole('button', { name: 'Use in this video' }).click()])
+  const asked = drawn.postDataJSON()
+  if (asked.formats.join() !== 'vertical' || asked.look?.name !== 'Night' || asked.look.moves.includes('radar') || asked.look.killfeed || asked.look.glow !== 0.6) { failed++; console.log('✗ the video is not asked for with the preset picked') }
+  await step('the preset word\'s choices, with a preset of your own', async () => {
+    await page.getByRole('button', { name: 'Back to your video' }).click()
+    await page.locator('aside p button[aria-label*="the preset"]').click()
+  })
+  await page.getByRole('radio', { name: /^Velocity/ }).click()  // closes the choices
   await page.keyboard.press('Escape')
   page.once('dialog', d => d.accept())
   const [old] = await Promise.all([page.waitForRequest(/\/again/), page.getByRole('button', { name: 'Record them again' }).click()])
@@ -184,6 +214,10 @@ try {
   await step('a seam, in the smallest window', () => page.locator('button[aria-label^="Transition into"]').nth(1).click())
   await step('the library, in the smallest window', library)
   await step('the library: clips, in the smallest window', async () => { await shelf('Clips'); await group('Excluded by settings') })
+  await step('the presets, in the smallest window', async () => {
+    await page.getByRole('button', { name: 'Presets', exact: true }).click(); await page.getByRole('button', { name: 'New preset' }).click()
+    await page.getByRole('slider', { name: 'Shine' }).fill('50')
+  })
   await open('first-run', 'main', { width: 720, height: 560 }); await check('first run, in the smallest window')
   await open('signed-out', 'sign-in', { width: 480, height: 470 }); await check('the sign-in window')
   await step('the sign-in window, with an error', async () => {
@@ -191,25 +225,27 @@ try {
     await page.evaluate(() => { document.getElementById('sign-in-error').textContent = 'That key is not one MontCS knows. Check it and try again.' })
   })
   await open('ready', 'prompt', { width: 460, height: 264 }); await check('the prompt window')
-  await open('ready', 'setup', { width: 960, height: 640 }); await check('the setup window: the look')
+  await open('ready', 'setup', { width: 960, height: 640 }); await check('the setup window: the preset')
   const next = () => page.getByRole('button', { name: /^Next: / }).click()
-  await step('the setup window: your own look', () => page.getByRole('radio', { name: /^Your own/ }).click())
-  await step('the setup window: your own look, a setting picked', () => page.getByRole('slider', { name: 'Zoom' }).focus())
-  await step('the setup window: your own look, a name MontCS keeps', () => page.getByLabel('Name', { exact: true }).fill('Cinematic'))
-  await page.getByLabel('Name', { exact: true }).fill('My look')
-  await step('the setup window: the speed on your own look', next)
+  await step('the setup window: your own preset', () => page.getByRole('radio', { name: /^Your own/ }).click())
+  await step('the setup window: your own preset, a setting picked', () => page.getByRole('slider', { name: 'Zoom' }).focus())
+  await step('the setup window: your own preset, with glow', () => page.getByRole('slider', { name: 'Glow' }).fill('40'))
+  await step('the setup window: your own preset, a name MontCS keeps', () => page.getByLabel('Name', { exact: true }).fill('Cinematic'))
+  await page.getByLabel('Name', { exact: true }).fill('My own')
+  await step('the setup window: the speed of your own preset', next)
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await page.getByRole('button', { name: /^Back to MontCS/ }).click()
-  await step('the setup window: the look picked', () => page.getByRole('radio', { name: /^Velocity/ }).check())
+  await step('the setup window: the preset picked', () => page.getByRole('radio', { name: /^Velocity/ }).check())
   await step('the setup window: speed', next)
   await step('the setup window: speed, another picked', () => page.getByRole('radio', { name: /^Rush/ }).check())
   await step('the setup window: effects', next)
+  await step('the setup window: effects, one more', () => page.getByRole('checkbox', { name: 'Glow' }).check())
   await step('the setup window: transitions', next)
+  await page.getByRole('checkbox', { name: 'Muzzle burn' }).uncheck()
   await step('the setup window: gun cam', next)
   await step('the setup window: game', next)
   await step('the setup window: game, others picked', async () => {
     for (const name of [/^Max/, /^Hidden/, /^Strong/]) await page.getByRole('radio', { name }).check()
-    await page.getByRole('checkbox', { name: /^Glow/ }).check()
   })
   await step('the setup window: clips', next)
   await step('the setup window: clips, none picked', async () => {
@@ -225,10 +261,20 @@ try {
   await step('the setup window: finish, no format picked', () => page.getByRole('checkbox', { name: /^Vertical/ }).uncheck())
   if (await page.getByRole('button', { name: 'Open MontCS' }).isEnabled()) { failed++; console.log('✗ the setup window finishes with no format picked') }
   await page.getByRole('checkbox', { name: /^Landscape/ }).check()
-  const [sent, game] = await Promise.all([page.waitForRequest(/\/capture/), page.waitForRequest(/\/game/), page.getByRole('button', { name: 'Open MontCS' }).click()])
-  if (JSON.stringify(game.postDataJSON()) !== JSON.stringify({ graphics: 'max', gun: 'hidden', dof: 'strong', glow: true })) { failed++; console.log('✗ the game settings picked are not the ones sent') }
+  const [sent, game, put] = await Promise.all([page.waitForRequest(/\/capture/), page.waitForRequest(/\/game/), page.waitForRequest(r => r.method() === 'PUT' && r.url().includes('/looks')), page.getByRole('button', { name: 'Open MontCS' }).click()])
+  if (JSON.stringify(game.postDataJSON()) !== JSON.stringify({ graphics: 'max', gun: 'hidden', dof: 'strong' })) { failed++; console.log('✗ the game settings picked are not the ones sent') }
   if (JSON.stringify(sent.postDataJSON()) !== JSON.stringify({ '2k': 'headshots', '3k': 'off', '4k': 'off', '5k': 'off', smoke: 'off', wallbang: 'off' })) { failed++; console.log('✗ the clips picked are not the ones sent') }
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('look') || '{}').formats?.join() === 'landscape', null, { timeout: 3000 })
+  // the steps changed Velocity, so it was kept as a preset of one's own, with all of it, and as the default
+  const { looks, default: first } = put.postDataJSON(), made = looks[first]
+  if (made?.name !== 'My preset' || made.speed !== 'rush' || made.glow !== 0.5 || made.moves.includes('burn') || !made.moves.includes('scope') || made.zoom !== 0.09) { failed++; console.log('✗ the preset made in the setup window is not the one kept', made) }
+  await page.waitForFunction(() => localStorage.getItem('formats') === '["landscape"]', null, { timeout: 3000 })
+  // what it kept beside the presets before they had everything goes into them
+  await open('ready')
+  await page.evaluate(() => localStorage.setItem('look', JSON.stringify({ timing: 'glide', off: ['vignette', 'gun'], formats: ['vertical', 'landscape'] })))
+  const [moved] = await Promise.all([page.waitForRequest(r => r.method() === 'PUT' && r.url().includes('/looks') && r.postData().includes('glide')), page.reload()])
+  const was = moved.postDataJSON(), now = was.looks[was.default]
+  if (now?.speed !== 'glide' || now.corners !== 0 || now.moves.includes('gun') || now.zoom !== 0.09) { failed++; console.log('✗ the defaults from before are not in the preset', now) }
+  await page.waitForFunction(() => localStorage.getItem('look') === null && localStorage.getItem('formats') === '["vertical","landscape"]', null, { timeout: 3000 })
   await open('ready', 'setup', { width: 760, height: 540 }); await check('the setup window, in its smallest size')
   await step('the setup window: speed, in its smallest size', next)
   await step('the setup window: effects, in its smallest size', next)
