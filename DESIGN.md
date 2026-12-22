@@ -178,12 +178,12 @@ Look, Speed, Effects, Transitions, Gun cam, Finish. There is no short way throug
 - **The steps:** "Pick a look for your videos." (Velocity, Cinematic and Your own), then Speed, Effects, Transitions and
   Gun cam, for a look of one's own too: they apply on top of it, as More settings do. "Next: Speed" goes on, Back goes
   back, and the header goes to any step reached before. Finish says the choices as one sentence ("They use Velocity at
-  Snap speed, with all nine effects, all seven transitions made from your clips, and the gun cam on the drop."), each
+  Snap speed, with all ten effects, all six transitions made from your clips, and the gun cam on the drop."), each
   word a way back to its step, and has **Open MontCS**.
 - **Effects** shows every effect at once, each as a before and an after in one loop, on cards at least 280px wide, so that
   both fit on the screen at once, with a line under the name saying what to look for. At full speed and under the others most effects cannot be seen, so each is
   shown by itself and in the way that brings it out, never stronger than in Velocity: zoom, shake and flash on a still, 5
-  to 8 times slower, with fixed lines to see the movement against; motion blur frame by frame; gunshots drawn as their
+  to 8 times slower, with fixed lines to see the movement against; the scope 3 times slower; motion blur frame by frame; gunshots drawn as their
   sound. Before is above after, but for colour and sharpening, where a line sweeps over one picture.
   **Transitions** shows every transition at once. One that is unticked dims its example. **Gun cam** shows only gun cam
   footage, and only first person once "First person only" is picked.

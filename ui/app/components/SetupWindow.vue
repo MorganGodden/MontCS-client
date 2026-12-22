@@ -85,12 +85,13 @@ const SPEED_CHOICES = computed<[string, string, string][]>(() => [
 const speedLabel = computed(() => speed.value === 'auto' ? `Automatic: ${speedName(timing.value)}` : speedName(speed.value))
 
 // --- Effects: what the look has to switch off, but the speed, transitions and gun cam, which have steps of their own
-const EFFECT_GROUPS: [string, string[]][] = [['On the kill', ['zoom', 'shake', 'flash', 'shots']], ['The picture', ['shutter', 'color', 'sharpen', 'vignette']], ['Vertical videos', ['killfeed']]]
+const EFFECT_GROUPS: [string, string[]][] = [['On the kill', ['zoom', 'shake', 'flash', 'scope', 'shots']], ['The picture', ['shutter', 'color', 'sharpen', 'vignette']], ['Vertical videos', ['killfeed']]]
 // What to look for in each example (scripts/examples.py, pairs()), and whether its after is right of its before, not below.
 const SHOWS: Record<string, { says: string, side?: boolean }> = {
   zoom: { says: 'On each kill the picture jumps in, out past the gold frame, and settles. A still, 5 times slower.' },
   shake: { says: 'On each kill the picture jolts around the white cross. A still, close up, 5 times slower.' },
   flash: { says: 'Each kill lights the picture up for a moment. A still, 8 times slower.' },
+  scope: { says: 'After a kill through a sniper’s scope, the picture comes out of the scope. 3 times slower.' },
   shots: { says: 'Each kill’s gunshot is heard over the song: the gold shapes. Play it with sound to hear them.' },
   shutter: { says: 'Fast turns smear, as a real camera films them. A quick turn, one frame at a time.' },
   color: { says: 'Stronger contrast and richer colour, right of the line.', side: true },
@@ -293,7 +294,7 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
             <h2 id="step-transitions" class="font-serif text-[30px] leading-[1.1] text-highlighted">Pick your transitions.</h2>
             <UButton :icon="still ? 'i-lucide-play' : 'i-lucide-pause'" class="shrink-0" @click="still = !still">{{ still ? 'Play examples' : 'Pause examples' }}</UButton>
           </div>
-          <p class="mt-1.5 mb-3.5 text-muted">Made from what your clips show: a scope, a flick, the map. Used where two clips allow it.</p>
+          <p class="mt-1.5 mb-3.5 text-muted">Made from what your clips show: a muzzle flash, a flick, the map. Used where two clips allow it.</p>
           <label :class="[radioRow, 'mb-3.5']">
             <input type="checkbox" :checked="transitionsOn" :class="[box, 'mt-0.75']" @change="flip('transitions')">
             <span class="font-medium text-highlighted">Transitions between clips</span>

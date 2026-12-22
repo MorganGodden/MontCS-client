@@ -19,7 +19,7 @@ export function isReserved(name: string, builtIn: Record<string, Look> = {}) {
   return (theirs.length ? theirs : ['velocity', 'cinematic']).includes(plainName(name))
 }
 export const SPEEDS: [string, string][] = [['snap', 'Snap'], ['glide', 'Glide'], ['impact', 'Impact'], ['rush', 'Rush'], ['none', 'No speed changes']]
-export const CUTS: [string, string][] = [['cut', 'Hard cut'], ['dissolve', 'Dissolve'], ['white', 'White flash'], ['slide', 'Slide'], ['rise', 'Slide up'], ['zoom', 'Zoom'], ['blur', 'Blur']]
+export const CUTS: [string, string][] = [['cut', 'Hard cut'], ['dissolve', 'Dissolve'], ['white', 'White flash'], ['slide', 'Slide'], ['rise', 'Slide up'], ['blur', 'Blur']]
 export const CAMERAS: [string, string][] = [['pov', 'Off: first person'], ['switch', 'From the last kill'], ['replay', 'Replay after'], ['whole', 'The whole clip']]
 
 /** One setting of a look in the editor. A range is shown as `scale` times the value, in steps of `step`. */
@@ -48,7 +48,7 @@ export const GROUPS: [string, Control[]][] = [
 ]
 export const CONTROLS = GROUPS.flatMap(g => g[1])
 
-/** A setting as it reads: "9%", "Off", "+8%", "Snap", "slide, zoom". */
+/** A setting as it reads: "9%", "Off", "+8%", "Snap", "Slide, Blur". An export can name a cut MontCS no longer has. */
 export function says(c: Control, look: Look): string {
   const v = look[c.id]
   if (c.kind === 'range') {
@@ -56,14 +56,14 @@ export function says(c: Control, look: Look): string {
     if (c.around != null) return shown === c.around ? '0%' : `${shown > c.around ? '+' : '−'}${Math.round(Math.abs(shown - c.around))}%`
     return shown === 0 ? 'Off' : `${shown}${c.unit}`
   }
-  if (c.kind === 'chips') return (v as string[]).map(x => c.options!.find(o => o[0] === x)![1]).join(', ')
+  if (c.kind === 'chips') return (v as string[]).map(x => c.options!.find(o => o[0] === x)?.[1] ?? x[0]!.toUpperCase() + x.slice(1)).join(', ')
   return c.options!.find(o => o[0] === v)?.[1] ?? String(v)
 }
 
 /** The effects a look has to switch off (edit.py EFFECTS): what More settings and the setup's Effects step list. */
 export function effectsOf(l: Look): string[] {
   const has: Record<string, boolean> = {
-    speed: l.speed !== 'none', shutter: l.blur > 0, zoom: l.zoom > 0, shake: l.shake > 0, flash: l.flash > 0, transitions: true,
+    speed: l.speed !== 'none', shutter: l.blur > 0, zoom: l.zoom > 0, shake: l.shake > 0, flash: l.flash > 0, scope: true, transitions: true,
     color: l.contrast !== 1 || l.saturation !== 1 || l.gamma !== 1 || l.tone > 0, sharpen: l.sharpen > 0, vignette: l.corners > 0,
     shots: l.shots > 0, killfeed: true, guncam: l.guncam !== 'pov',
   }
@@ -97,6 +97,12 @@ export function readShared(code: string): Look {
   try { got = JSON.parse(code.trim()) } catch { throw new Error(UNREADABLE) }
   if (!got || typeof got !== 'object' || got.montcs !== 'look') throw new Error(UNREADABLE)
   const name = typeof got.name === 'string' ? got.name.trim().replace(/\s+/g, ' ').slice(0, 40) : ''
+  // shared before the Zoom transition went: without_zoom() in edit.py
+  if (Array.isArray(got.cuts) && got.cuts.includes('zoom')) {
+    const left = got.cuts.filter((c: any) => c !== 'zoom')
+    got.cuts = left.length ? left : ['rise']
+  }
+  if (got.drop === 'zoom') got.drop = 'rise'
   const usable = (c: Control) => {
     const v = got[c.id]
     if (c.kind === 'range') return typeof v === 'number' && v * c.scale! >= c.min! - 1e-9 && v * c.scale! <= c.max! + 1e-9

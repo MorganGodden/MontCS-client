@@ -81,7 +81,7 @@ def test_blend():
         picture = moves.art(kind, "", "de_dust2") if kind == "radar" else mask
         for k, want in ((0, a), (n - 1, b)):
             got = moves.blend(kind, steps, k, a, b, picture)
-            other, middle = b if want is a else a, np.s_[300:780, 720:1200]  # the scope is black around the middle
+            other, middle = b if want is a else a, np.s_[300:780, 720:1200]
             away = lambda image: np.abs(got[middle].astype(int) - image[middle]).mean()
             assert got.shape == a.shape and away(want) < 0.6 * away(other), (kind, k)
         # held on the kill first: the old picture as it is, then the same move
@@ -175,6 +175,104 @@ def test_callout_replaces_killfeed():
             assert seen(True, edit.CALLOUT + 0.1) == (False, False)  # nor does it come back after them
     finally:
         edit.source_frames = frames
+
+
+def test_scope():
+    """The scope effect: a kill through a sniper's scope, from the moment the scope comes off, over before the transition."""
+    import app
+    states = lambda scoped, weapon="AWP": {ME: {t: {
+        "x": 0, "y": 0, "z": 0, "yaw": 0, "pitch": 0, "is alive": 1, "is ducking": 0, "is scoping": t in scoped, "weapon": weapon} for t in range(808, 1129)}}
+    c = {**clip(0, [1000]), "victims": [FOE]}
+    off = lambda *a: moves.facts(c, states(*a), ME)["unscopes"]
+    assert off(range(900, 1002)) == [round(csdm.seconds(c, 1002), 3)] and off(range(900, 1000)) == [round(csdm.seconds(c, 1000), 3)]
+    assert off(range(0)) == off(range(900, 1128)) == off(range(1005, 1010)) == off(range(900, 980)) == [None]  # no-scope, stays up, only after, long before
+    assert off(range(900, 1002), "SG 553") == [None]  # a scope, but not a sniper's
+    # in a plan: it starts when the scope comes off, and is over when the next transition moves the picture
+    preset, kill = edit.preset_without("velocity"), 3.0
+    shot = {"times": [10, 11, 13], "source": [1.5, kill, 5], "length": 6, "transition": None}
+    after = lambda kind, n, hold=0, cut=13: {"times": [cut], "transition": (kind, n), "hold": hold}
+    (start, stop, off), = edit.scopes(shot, preset, [kill + 0.03])
+    assert off == kill + 0.03 and 0 <= edit.remap(shot, preset, np.array([start]))[0] - off < 0.001 and np.isclose(stop - start, edit.SCOPE)
+    assert edit.scopes(shot, preset, [kill + 0.03], after("smoothleft", 16)) == [[start, stop, off]]
+    short = {**shot, "times": [10, 11, 11.35], "source": [1.5, kill, kill + 0.2]}  # held on the kill until the cut, then moves
+    assert edit.scopes(short, preset, [kill + 0.03], after("portal", 42, 21, 11.35)) == [[start, 11.35, off]]
+    assert edit.scopes(short, preset, [kill + moves.SHOWN + 0.01], after("portal", 42, 21, 11.35)) == []  # stands still before it comes off
+    assert edit.scopes(shot, preset, [0.5, 5.5]) == []  # not in the part that plays
+    # the picture: enlarged in a lens, then whole again; the preview's numbers are the same
+    shot["scopes"] = [[start, stop, off]]
+    assert edit.scope(shot, start) == (edit.SCOPE_ZOOM, edit.LENS) and edit.scope(shot, start - 0.01) == edit.scope(shot, stop) == edit.scope({}, start) == (1, 0)
+    sizes, radii = zip(*(edit.scope(shot, t) for t in np.linspace(start, stop - 1e-6, 30)))
+    assert (np.diff(sizes) < 0).all() and (np.diff(radii) > 0).all() and radii[-1] - 14 > np.hypot(edit.W, edit.H) / 2
+    t = np.linspace(start - 0.1, stop + 0.1, 50).tolist()
+    script = (f"import {{scope}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};"
+              f"console.log(JSON.stringify({json.dumps(t)}.map(t => scope({json.dumps(shot)}, t))))")
+    got = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert np.allclose(got, [edit.scope(shot, x) for x in t])
+    script = script.split("console.log")[0] + f"console.log(JSON.stringify([-0.01, 0.01].map(d => scope({json.dumps(shot)}, {start + 0.05}, {off} + d)[1] > 0)))"
+    assert json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout) == [False, True]
+
+    class Recording:
+        """The scope is on the picture up to frame 361, whatever the demo says."""
+        def set(self, _, n):
+            self.n = n - 1
+
+        def read(self):
+            self.n += 1
+            return True, np.full((90, 1920, 3), 0 if self.n < self.gone else 90, np.uint8)
+    video = Recording()
+    for video.gone, want in ((361, 361), (355, 355), (0, None), (9999, None)):  # never there, or not gone: as the demo says
+        assert int(moves.scope_gone(video, 3.0) * csdm.FPS) == (want or 360)
+    image = np.full((edit.H, edit.W, 3), 128, np.uint8)
+    image[500:580, 920:1000] = 200
+    seen = moves.through_scope(image, (2, edit.LENS), (2, edit.LENS))
+    assert (seen[540, 960 - edit.LENS - 5] == (16, 128, 128)).all() and (seen[540, 960 - edit.LENS + 20] == 128).all()
+    assert abs(int((seen[540, :, 0] > 170).sum()) - 160) <= 2
+    assert np.array_equal(moves.through_scope(image, (1, edit.LENS_OPEN), (1, edit.LENS_OPEN)), image)
+    # only where the kill is seen in first person
+    c["offers"] = {"unscopes": [None, 1.0, csdm.seconds(c, 1002)]}
+    cam = lambda shape: app.unscopes({**c, "camera": shape and {"shape": shape, "angle": "rifle"}})
+    assert len(cam(None)) == 2 and cam("switch") == [1.0] and cam("whole") == cam("replay") == [] and app.unscopes({**c, "offers": None}) == []
+
+
+def test_removed_transitions():
+    """Zoom and Through the scope are no transitions any more: the planner is not asked for them, and what it still does is replaced."""
+    import app
+    import remote
+    names = ("library", "songs", "read_beats", "find_song")
+    keep, plan = {n: getattr(app, n) for n in names}, remote.plan
+    kills = [1000]
+    ours = [{**clip(i, kills), "clip": Path("none.mp4"), "used": False, "reused": False, "map": "de_nuke", "tags": [], "feed": [], "offers": {"unscopes": [2.95]}} for i in "ab"]
+    shots = [{"id": i, "parent": None, "camera": None, "times": [at, at + 1, at + 3], "source": [1.5, 2.9, 4.8], "length": 5, "drop": False,
+              "transition": transition} for i, at, transition in (("a", 0, None), ("b", 3, ["zoomin", 12]))]
+    asked = []
+
+    def answer(request):
+        asked.append(request["choice"])
+        return {"song": "s", "style": "velocity", "seconds": 61, "fits": [[], []], "preset": edit.preset_without("velocity", request["choice"]["off"]),
+                "line": {"shots": json.loads(json.dumps(shots)), "start": 0, "end": 6}}
+    app.library, app.songs, app.find_song = lambda: ours, lambda: [{"id": "s", "uses": 0, "name": "S"}], lambda s: s
+    app.read_beats, remote.plan = lambda s: {"beats": [], "bars": [], "drop": 0}, answer
+    try:
+        best = app.choose({"off": ["shake"]})
+        assert asked[-1]["off"] == ["scope", "shake"] and best["preset"]["scope"] == 1
+        assert best["line"]["shots"][1]["transition"] == ["smoothup", 12] and edit.kind_of(best["line"]["shots"][1]["transition"]) == "rise"
+        assert [len(s["scopes"]) for s in best["line"]["shots"]] == [1, 1]
+        best = app.choose({"off": ["scope"]})  # the effect switched off
+        assert best["preset"]["scope"] == 0 and not any(s["scopes"] for s in best["line"]["shots"])
+        for gone in ("zoom", "scope"):
+            try:
+                app.choose({"cuts": {"a>b": gone}})
+                raise AssertionError(f"took {gone}")
+            except ValueError:
+                pass
+    finally:
+        remote.plan = plan
+        for n, was in keep.items():
+            setattr(app, n, was)
+    # looks made with Zoom before it went are still good
+    mine = {**edit.LOOKS["velocity"], "name": "Mine"}
+    assert edit.check_look({**mine, "cuts": ["slide", "zoom"], "drop": "zoom"}) == edit.check_look({**mine, "cuts": ["slide"], "drop": "rise"})
+    assert edit.check_look({**mine, "cuts": ["zoom"]})["cuts"] == ["rise"]
 
 
 def test_on_screen():

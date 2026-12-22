@@ -18,13 +18,13 @@ PLANS = json.loads((Path(__file__).parents[2] / "testdata/plans.json").read_text
 
 MAPS = ["de_dust2", "de_mirage", "de_inferno", "de_ancient", "de_nuke", "de_anubis"]
 WEAPONS = ["AK-47", "M4A1-S", "AWP", "Desert Eagle", "Galil AR", "USP-S"]
-KINDS = ["cut", "scope", "dissolve", "gun", "cut", "portal", "white", "cut"]
+KINDS = ["cut", "burn", "dissolve", "gun", "cut", "portal", "white", "cut"]
 SHOTS = []
 for i, s in enumerate(PLANS["preview"][0]["shots"][:8]):
     kind = KINDS[i]
     SHOTS.append({"id": f"c{i}", "times": s["times"], "source": s["source"], "length": s["length"], "drop": i == 1,
                   "transition": None if kind in ("cut", "dissolve", "white") else [kind, 24], "camera": None, "parent": None,
-                  "curve": [0, 0], "steps": [[0, 0]] * 4 if kind in ("scope", "gun", "portal") else None, "radar": None,
+                  "curve": [0, 0], "steps": [[0, 0]] * 4 if kind in ("burn", "gun", "portal") else None, "radar": None,
                   "video": f"c{i}", "kind": kind, "fits": ["cut", "dissolve", "white", "slide"] + ([kind] if kind not in ("cut", "dissolve", "white") else []),
                   "emphasis": i == 3, "hold": 0, "unrecorded": False, "failed": ""})
 def clips(ready=True, used=()):
@@ -43,13 +43,14 @@ BASE = {
                {"name": "2026-12-08 20.00 cinematic", "published": False, "clips": [], "files": {"2026-12-08 20.00 cinematic-landscape.mp4": 90_000_000}}],
     "jobs": [], "sizes": [10, 25, 50], "links": True, "licensed": True, "minimum": 61, "maximum": 90, "lengths": [30, 45, 61, 90, 120, 180],
     "effects": {"speed": "Speed changes", "shutter": "Motion blur", "zoom": "Zoom on kills", "shake": "Shake on kills", "flash": "White flashes",
+                "scope": "Scope on kills",
                 "transitions": "Transitions", "color": "Colour grade", "vignette": "Dark corners", "shots": "Gunshot sounds", "guncam": "Gun cam on the drop"},
-    "moves": {"scope": "Through the scope", "portal": "Victim portal", "dive": "Target dive", "gun": "Gun stays", "burn": "Muzzle burn"},
+    "moves": {"portal": "Victim portal", "dive": "Target dive", "gun": "Gun stays", "burn": "Muzzle burn"},
     "ordinary": {"cut": "Hard cut", "dissolve": "Dissolve", "white": "White flash", "slide": "Slide"},
     "shapes": {"pov": "First person", "whole": "Gun cam"}, "angles": {"rifle": "Behind the gun", "face": "Facing the player"},
-    "styles": {"velocity": ["speed", "shutter", "zoom", "shake", "flash", "transitions", "color", "shots"], "cinematic": ["speed", "shutter", "transitions", "color", "vignette"]},
+    "styles": {"velocity": ["speed", "shutter", "zoom", "shake", "flash", "scope", "transitions", "color", "shots"], "cinematic": ["speed", "shutter", "scope", "transitions", "color", "vignette"]},
     # edit.py's LOOKS and TIMINGS
-    "looks": {"velocity": {"name": "Velocity", "speed": "snap", "zoom": 0.09, "shake": 9, "flash": 0.22, "cuts": ["slide", "zoom", "white", "blur", "rise"],
+    "looks": {"velocity": {"name": "Velocity", "speed": "snap", "zoom": 0.09, "shake": 9, "flash": 0.22, "cuts": ["slide", "white", "blur", "rise"],
                            "drop": "white", "uses": 2, "guncam": "switch", "contrast": 1.08, "saturation": 1.25, "gamma": 1.06, "tone": 0, "blur": 0.7,
                            "sharpen": 0.5, "corners": 4 / 7, "shots": 0.55},
               "cinematic": {"name": "Cinematic", "speed": "glide", "zoom": 0.035, "shake": 0, "flash": 0, "cuts": ["cut", "dissolve"], "drop": "cut",
@@ -79,7 +80,7 @@ PICTURE = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect wid
 
 start, end = SHOTS[0]["times"][0], SHOTS[-1]["times"][-1]
 DRAFT = {"song": "s1", "style": "velocity", "seconds": round(end - start, 2), "minimum": 61, "maximum": 90, "problem": "", "shots": SHOTS,
-         "spare": ["s0", "s1"], "missing": 0, "record_seconds": 0, "hold": ["gun", "portal", "scope"],
+         "spare": ["s0", "s1"], "missing": 0, "record_seconds": 0, "hold": ["gun", "portal", "burn"],
          "preset": {"timing": "snap", "shots": 0, "zoom": 0, "shake": 0, "flash": 0, "color": "", "vignette": "", "killfeed": True}}
 RECORDING = {"id": 7, "kind": "start", "label": "Recording clips", "state": "running", "text": "Recording clip 3 of 7", "fraction": 0.42}
 SCENARIOS = {
