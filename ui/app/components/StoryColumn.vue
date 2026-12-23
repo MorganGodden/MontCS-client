@@ -124,7 +124,7 @@ const panel = computed<Panel | null>(() => {
       pick: v => { choice.song = v || null; choice.drop = null; plan() }, footer: { label: 'Add a song', run: () => showIn('songs') },
     }
     case 'into': return way.value && {
-      legend: 'Comes in', name: 'into', columns: 2, value: way.value.wanted ?? 'auto',
+      legend: 'Comes in', name: 'into', columns: 2, value: way.value.fits.find(k => k === way.value!.wanted) ?? 'auto',  // one picked before may not fit any more
       items: [{ value: 'auto', label: 'Automatic', desc: way.value.wanted ? 'What fits the beat best.' : `Now ${into(way.value.kind).replace(/^with /, '')}.` },
         ...way.value.fits.map(k => ({ value: k, label: wayIn(k) }))],
       pick: v => setCut(way.value!.key, v === 'auto' ? '' : v),

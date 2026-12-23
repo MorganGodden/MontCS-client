@@ -6,6 +6,7 @@ The server decides which transitions fit two clips and works out their geometry 
 them here. The preview has its own blend() in ui/app/utils/preview.js.
 """
 import json
+import math
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,7 +23,7 @@ CENTRE = np.array([W / 2, H / 2])
 BODY, EYES, DUCK = 72, 64, 18  # game units: player height, eye height, how much lower when crouching
 SPREAD = 32  # the outline picture runs from black to white over this many pixels
 
-VERSION = 7  # of what study() and edit.make_preview() write: raise it when that changes, and every clip is prepared again
+VERSION = 9  # of what study() and edit.make_preview() write: raise it when that changes, and every clip is prepared again
 MOVES = {"portal": "Victim portal", "dive": "Target dive", "radar": "Map flight",
          "flick": "Flick-through", "gun": "Gun stays", "burn": "Muzzle burn"}
 DIVE_IN = 0.7  # seconds before the first kill at which a dive comes out of the victim
@@ -30,12 +31,17 @@ HOLD = ("gun", "portal", "burn")  # the old clip plays on until its kill is SHOW
 # Seconds from a kill until its message is in the picture (measured: it starts to fade in after 0.06 to 0.1). Standing
 # still at the kill itself showed the shot, but not that it hit. preview.js has the same.
 SHOWN = 0.15
-# Where a rifle in hand can be at 1080p, and three points on it: the gun twice and the hand.
+RAISED = 1.0  # seconds from switching to a gun until it is held still in its usual place (measured: 0.8 to 1)
+# Where guns in hand are at 1080p just after a shot: points on the gun, hand and arm, points on the world around them, and a
+# box around it all. A gun not in GUNS is held like a rifle.
 # shortcut: fits this machine's viewmodel settings, other ones need other numbers
-GUN_AREA = np.array([(900, 1080), (1060, 560), (1300, 540), (1600, 640), (1870, 900), (1870, 1080)])
-# The same further out than the picture goes, for a wider view that shows more of the gun
-WIDE_GUN_AREA = np.array([(780, 1400), (1060, 560), (1300, 540), (1600, 640), (2300, 1120), (2300, 1400)])
-GUN_POINTS = np.array([(1330, 900), (1560, 1010), (1250, 1020)])
+RIFLE = ([(1330, 900), (1560, 1010), (1200, 860), (1120, 990)], [(1000, 700), (1160, 480), (1520, 520), (1790, 650)], (1000, 560, 1900, 1079))
+PISTOL = ([(1285, 785), (1255, 960)], [(400, 700), (900, 800), (1650, 800)], (1060, 560, 1520, 1079))
+HEAVY_PISTOL = ([(1465, 540), (1430, 910)], [(400, 700), (1000, 800), (1800, 700)], (1180, 300, 1720, 1079))  # kicks up high
+RIGHT_PISTOL = ([(1460, 770), (1550, 985)], [(1060, 900), (1850, 650)], (1220, 500, 1800, 1079))
+LEFT_PISTOL = ([(640, 800), (570, 985)], [(1060, 900), (200, 650)], (330, 560, 850, 1079))
+GUNS = {**dict.fromkeys(("Glock-18", "USP-S", "P2000", "P250", "Five-SeveN", "Tec-9", "CZ75 Auto"), [PISTOL]),
+        **dict.fromkeys(("Desert Eagle", "R8 Revolver"), [HEAVY_PISTOL]), "Dual Berettas": [RIGHT_PISTOL, LEFT_PISTOL]}
 SNIPERS = ("AWP", "SSG 08", "SCAR-20", "G3SG1")  # the guns whose scope is a round lens in a black picture
 SCOPE_OFF = 32  # ticks after a kill in which its scope has to come off: an AWP's does right after the shot
 
@@ -88,7 +94,10 @@ def facts(clip, states, player, zoom=1):
                 flicks.append([round(when(t), 3), round(rate)])
     fastest = lambda some: max(some, key=lambda f: abs(f[1]), default=None)
     victims = clip["victims"]
-    held = {"scope" if me[t]["is scoping"] else me[t]["weapon"] for t in range(first - 100, first - 20) if t in me}
+    shown = {me[t]["weapon"] if t in me else None for t in range(last, last + math.ceil(SHOWN * csdm.TICK) + 1)}
+    in_hand = lambda t: "scope" if me[t]["is scoping"] else me[t]["weapon"]
+    held = {in_hand(t) for t in range(first - 100, first - 20) if t in me}
+    switched = next((t for t in sorted(me, reverse=True) if t < first - 20 and in_hand(t) not in held), None)
     early = aim(victims[0], clip["start"], first + 30)
     ahead = [a for a in early if abs(a[0] - when(first) + DIVE_IN) < 0.2]
     return {
@@ -98,9 +107,12 @@ def facts(clip, states, player, zoom=1):
         "unscopes": [unscoped(kill) for kill in clip["kills"]],
         "leave": fastest([f for f in flicks if when(last) + 0.2 < f[0] < when(clip["end"]) - 0.25]),
         "enter": fastest([f for f in flicks if 0.3 < f[0] < when(first) - 0.4]),
-        # the gun in hand, and the one held when a transition could come in
-        "gun": me[last]["weapon"] if last in me else None,
+        # the gun in hand from the last kill until the picture a transition holds (None: put away or dead by then), and the
+        # one held when a transition could come in
+        "gun": shown.pop() if len(shown) == 1 else None,
         "held": held.pop() if len(held) == 1 else None,
+        # the second from which that one is up: Gun stays must not show this clip any earlier
+        "held_from": 0 if switched is None else round(when(switched + 1) + RAISED, 3),
         # seconds, x, y, eye height over the floor, yaw, pitch
         # shortcut: none in a wider view, so no Map flight: the server draws it in CS2's own view and would land with a
         # jump. Send it the zoom once its planner can take one.
@@ -153,24 +165,29 @@ def gun_model():
     return SamPredictor(model.eval())
 
 
-def find_gun(image, zoom=1):
-    """The gun and hand in front of the picture as a mask from 0 to 255, or None if they cannot be told apart."""
-    fit = lambda points: np.round(CENTRE + (points - CENTRE) * zoom).astype(int)
+def find_gun(image, gun, zoom=1):
+    """The gun, hands and arms in front of the picture as a mask from 0 to 255, or None if they cannot be told apart."""
+    fit = lambda points: np.clip(np.round(CENTRE + (np.array(points) - CENTRE) * zoom), 0, (W - 1, H - 1)).astype(int)
+    brush = lambda size: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
     gun_model().set_image(image[:, :, ::-1])
-    points, world = fit(GUN_POINTS), [(960, 300), (400, 700)]
-    masks, scores, _ = gun_model().predict(np.array([*points, *world]), np.array([1] * len(points) + [0] * len(world)),
-                                           box=np.clip(fit(np.array([(1000, 600), (1900, 1079 if zoom == 1 else H * 2)])), 0, (W - 1, H - 1)).ravel())
-    raw = masks[scores.argmax()].astype(np.uint8)
-    area = cv2.fillPoly(np.zeros((H, W), np.uint8), [fit(GUN_AREA if zoom == 1 else WIDE_GUN_AREA)], 1)
-    round_brush = lambda size: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
-    clean = cv2.morphologyEx(cv2.morphologyEx(raw & area, cv2.MORPH_CLOSE, round_brush(25)), cv2.MORPH_OPEN, round_brush(21))
-    _, parts = cv2.connectedComponents(clean)
-    x, y = points[0]
-    gun = (parts == parts[y, x]).astype(np.uint8) if parts[y, x] else np.zeros((H, W), np.uint8)
-    # A gun covers about a tenth of the picture. Much more is gun and wall, and a lot outside the area is wall too.
-    if not 0.06 * zoom < gun.mean() < 0.15 or (raw.astype(bool) & ~area.astype(bool)).mean() > 0.35 * gun.mean():
-        return None
-    return cv2.GaussianBlur(gun * 255, (0, 0), 2)
+    whole = np.zeros((H, W), np.uint8)
+    for on, off, (left, top, right, bottom) in GUNS.get(gun, [RIFLE]):
+        on, off = fit(on), [(960, 300), *fit(off)]
+        # a wider view shows more of the arms, down to the edge of the picture
+        asked = {"point_coords": np.array([*on, *off]), "point_labels": np.array([1] * len(on) + [0] * len(off)),
+                 "box": fit([(left, top), (right, bottom if zoom == 1 else 2 * H)]).ravel()}
+        _, scores, rough = gun_model().predict(**asked)
+        rough = rough[scores.argmax()][None]
+        for _ in range(2):  # shown its own answer again, it lets go of the wall behind the gun
+            masks, scores, rough = gun_model().predict(**asked, mask_input=rough, multimask_output=False)
+        clean = cv2.morphologyEx(cv2.morphologyEx(masks[0].astype(np.uint8), cv2.MORPH_CLOSE, brush(9)), cv2.MORPH_OPEN, brush(9))
+        _, parts = cv2.connectedComponents(clean)
+        found = {int(parts[y, x]) for x, y in on}
+        if 0 in found or scores[0] < 0.8:  # a part of the gun is missing, or the model is not sure (tested: 0.83 is good)
+            return None
+        whole |= np.isin(parts, list(found)).astype(np.uint8)
+    # with the hands a pistol covers a twentieth of the picture, a rifle up to a sixth; much more is gun and wall
+    return cv2.GaussianBlur(whole * 255, (0, 0), 2) if 0.03 < whole.mean() < 0.18 else None
 
 
 def burn_order(before, flash):
@@ -226,7 +243,8 @@ def study(clip, states, player, out):
                 edge = cv2.GaussianBlur(inside - outside, (0, 0), max(0.12 * inside.max(), 0.8))  # no stairs when enlarged
                 cv2.imwrite(f"{out}-outline.png", np.clip(edge / SPREAD * 255 + 127.5, 0, 255).astype(np.uint8))
         # furthest: its arm is not found (tested), and a gun without one would stay
-        if not found["scoped"] and settings["gun"] in ("mine", "further") and (gun := find_gun(image, zoom)) is not None:
+        if (found["gun"] and not found["scoped"] and settings["gun"] in ("mine", "further")
+                and (gun := find_gun(image, found["gun"], zoom)) is not None):
             found["cutout"] = True
             cv2.imwrite(f"{out}-gun.png", gun)
         before = frame_at(video, kill - 0.15)

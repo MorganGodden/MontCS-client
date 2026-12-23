@@ -283,6 +283,22 @@ def test_killfeed():
         edit.killfeed.icon, edit.killfeed._fonts, edit.source_frames = icons, name, frames
 
 
+def test_gun_in_hand():
+    """Gun stays needs the gun in the picture the transition holds, not only at the kill."""
+    c = {**clip(0, [1000]), "victims": [FOE]}
+    def gun(switch, dies=9999):
+        return moves.facts(c, {ME: {t: {"x": 0, "y": 0, "z": 0, "yaw": 0, "pitch": 0, "is alive": t < dies, "is ducking": 0, "is scoping": 0,
+                                        "weapon": "AK-47" if t < switch else "Flashbang"} for t in range(808, 1129)}}, ME)["gun"]
+    held = 1000 + moves.SHOWN * csdm.TICK
+    assert gun(9999) == gun(int(held) + 2) == "AK-47"
+    assert gun(1005) is gun(int(held)) is gun(9999, dies=1001) is None
+    # and the next clip only has it once it is up
+    came = lambda switch: moves.facts(c, {ME: {t: {"x": 0, "y": 0, "z": 0, "yaw": 0, "pitch": 0, "is alive": 1, "is ducking": 0, "is scoping": 0,
+                                                   "weapon": "Knife" if t < switch else "AK-47"} for t in range(808, 1129)}}, ME)
+    assert came(0)["held_from"] == 0 and came(850)["held"] == "AK-47"
+    assert came(850)["held_from"] == round(csdm.seconds(c, 850) + moves.RAISED, 3)
+
+
 def test_scope():
     """The scope effect: a kill through a sniper's scope, from the moment the scope comes off, over before the transition."""
     import app

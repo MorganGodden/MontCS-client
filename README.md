@@ -127,7 +127,7 @@ After recording, the app looks for what each clip offers: the victim's outline, 
 
 - A video uses each one at most twice (once in Cinematic; a look of your own says which), with ordinary transitions in between. Cutting on the kill makes clips shorter, so there are fewer of these when your clips only just fill a minute.
 - Looking takes about 15 seconds per clip, once. The first time, it downloads two models (560 MB) to `data/models`. If it fails, ordinary transitions are used; delete the clip's `.json` in `data/preview` to try again.
-- The gun cutout fits this machine's viewmodel settings (`GUN_AREA` in `moves.py`), and the wider views of How CS2 looks. Maps with two floors have no map flight.
+- Gun stays needs the gun still in your hands when the kill message shows, 0.15 seconds after the kill, and is left out when the gun cannot be told apart from the world. The next clip has to have the same gun up by the time it comes in: a second after switching to it (`held_from`), or the planner uses another transition there. The cutout fits this machine's viewmodel settings (`GUNS` and `RIFLE` in `moves.py`), and Further away in How CS2 looks. Maps with two floors have no map flight.
 
 ## Scope on kills
 
