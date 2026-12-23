@@ -5,19 +5,19 @@
 import { CONTROLS, CUTS, says, type Preset } from '~/utils/presets'
 
 const EFFECTS = ['shutter', 'zoom', 'shake', 'flash', 'sharpen', 'shots']
-const MOVES = ['scope', 'portal', 'dive', 'radar', 'flick', 'gun', 'burn']
+const MOVES = ['portal', 'dive', 'radar', 'flick', 'gun', 'burn']
 export const EXAMPLES = [
   'look-velocity', 'look-cinematic', 'look-none',
   ...['snap', 'glide', 'impact', 'rush', 'none'].map(t => `speed-${t}`),
   ...EFFECTS.map(e => `effect-${e}-on`), 'effect-none', 'still',
-  ...[...EFFECTS, 'color', 'glow', 'shine', 'vignette', 'clarity', 'killfeed'].map(e => `pair-${e}`),  // before and after, for the setup window
+  ...[...EFFECTS, 'scope', 'color', 'glow', 'shine', 'vignette', 'clarity', 'killfeed'].map(e => `pair-${e}`),  // before and after, for the setup window
   'transitions-on', ...MOVES.map(m => `move-${m}`),
   ...['switch', 'replay', 'whole', 'pov'].map(s => `guncam-${s}`),
   ...CUTS.map(([c]) => `cut-${c}`),
   ...['plain', 'max', 'further', 'furthest', 'hidden', 'soft', 'strong'].map(g => `game-${g}`),  // CS2 itself, recorded with each
 ]
 
-/** The example for what the preset editor is on, a setting or one option of it ("moves:scope"), and its caption.
+/** The example for what the preset editor is on, a setting or one option of it ("moves:portal"), and its caption.
  * "still" is the sample picture at a kill with the whole preset drawn on it as it is set (PresetStill): what a picture can
  * show (zoom, white flash, colour, light and detail), so only what moves or sounds has a loop. */
 export function exampleFor(focus: string | null, preset: Preset): { name: string, caption: string } {
@@ -32,7 +32,7 @@ export function exampleFor(focus: string | null, preset: Preset): { name: string
       case 'moves': return option || preset.moves.length ? `move-${option ?? preset.moves.at(-1)}` : 'cut-cut'
       case 'uses': return 'transitions-on'
       case 'guncam': return `guncam-${preset.guncam}`
-      case 'killfeed': return 'pair-killfeed'
+      case 'scope': case 'killfeed': return `pair-${id}`
       default: return 'still'
     }
   })()

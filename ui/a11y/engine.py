@@ -18,13 +18,13 @@ PLANS = json.loads((Path(__file__).parents[2] / "testdata/plans.json").read_text
 
 MAPS = ["de_dust2", "de_mirage", "de_inferno", "de_ancient", "de_nuke", "de_anubis"]
 WEAPONS = ["AK-47", "M4A1-S", "AWP", "Desert Eagle", "Galil AR", "USP-S"]
-KINDS = ["cut", "scope", "dissolve", "gun", "cut", "portal", "white", "cut"]
+KINDS = ["cut", "burn", "dissolve", "gun", "cut", "portal", "white", "cut"]
 SHOTS = []
 for i, s in enumerate(PLANS["preview"][0]["shots"][:8]):
     kind = KINDS[i]
     SHOTS.append({"id": f"c{i}", "times": s["times"], "source": s["source"], "length": s["length"], "drop": i == 1,
                   "transition": None if kind in ("cut", "dissolve", "white") else [kind, 24], "camera": None, "parent": None,
-                  "curve": [0, 0], "steps": [[0, 0]] * 4 if kind in ("scope", "gun", "portal") else None, "radar": None,
+                  "curve": [0, 0], "steps": [[0, 0]] * 4 if kind in ("burn", "gun", "portal") else None, "radar": None,
                   "video": f"c{i}", "kind": kind, "fits": ["cut", "dissolve", "white", "slide"] + ([kind] if kind not in ("cut", "dissolve", "white") else []),
                   "emphasis": i == 3, "hold": 0, "unrecorded": False, "failed": "", "outdated": i in (1, 3)})
 def clips(ready=True, used=()):
@@ -35,7 +35,7 @@ def clips(ready=True, used=()):
              "weapons": ["AWP" if i == 0 else "AK-47"], "tags": ["wallbang"] if i == 0 else ["2x headshot"], "score": 4 - i,
              "used": i == 2, "file": f"s{i}.mp4", "reused": i == 1, "seconds": 6, "captured": False, "never": i == 1, "recorded": i != 1, "made": 1797000000, "outdated": False, "ready": False, "failed": False} for i in range(3)]
     return out
-REST = {"moves": ["scope", "portal", "dive", "radar", "flick", "gun", "burn"], "killfeed": True, "intro": "none", "outro": "none"}  # of every preset
+REST = {"moves": ["portal", "dive", "radar", "flick", "gun", "burn"], "scope": True, "killfeed": True, "intro": "none", "outro": "none"}  # of every preset
 GAME = {"graphics": "mine", "gun": "mine", "dof": "off"}  # DEFAULT in game.py
 BASE = {
     "matches": [{"id": "m1", "map": "de_dust2", "date": "2026-12-10", "mode": "premier", "score": [13, 9], "seconds": 1900, "code": "CSGO-aaaaa"}], "songs": [{"id": "s1", "name": "Night Drive", "file": "s1.wav", "uses": 2},
@@ -47,13 +47,13 @@ BASE = {
     "game": GAME,
     "jobs": [], "sizes": [10, 25, 50], "links": True, "licensed": True, "minimum": 61, "maximum": 90, "lengths": [30, 45, 61, 90, 120, 180],
     "effects": {"speed": "Speed changes", "shutter": "Motion blur", "zoom": "Zoom on kills", "shake": "Shake on kills", "flash": "White flashes",
-                "transitions": "Transitions", "color": "Colour grade", "glow": "Glow", "shine": "Shine", "clarity": "Clarity", "vignette": "Dark corners", "sharpen": "Sharpening", "shots": "Gunshot sounds", "killfeed": "Killfeed on vertical", "guncam": "Gun cam on the drop"},
-    "moves": {"scope": "Through the scope", "portal": "Victim portal", "dive": "Target dive", "gun": "Gun stays", "burn": "Muzzle burn"},
+                "scope": "Scope on kills", "transitions": "Transitions", "color": "Colour grade", "glow": "Glow", "shine": "Shine", "clarity": "Clarity", "vignette": "Dark corners", "sharpen": "Sharpening", "shots": "Gunshot sounds", "killfeed": "Killfeed on vertical", "guncam": "Gun cam on the drop"},
+    "moves": {"portal": "Victim portal", "dive": "Target dive", "gun": "Gun stays", "burn": "Muzzle burn"},
     "ordinary": {"cut": "Hard cut", "dissolve": "Dissolve", "white": "White flash", "slide": "Slide"},
     "shapes": {"pov": "First person", "whole": "Gun cam"}, "angles": {"rifle": "Behind the gun", "face": "Facing the player"},
-    "styles": {"velocity": ["speed", "shutter", "zoom", "shake", "flash", "transitions", "color", "shots"], "cinematic": ["speed", "shutter", "transitions", "color", "vignette"]},
+    "styles": {"velocity": ["speed", "shutter", "zoom", "shake", "flash", "scope", "transitions", "color", "shots"], "cinematic": ["speed", "shutter", "scope", "transitions", "color", "vignette"]},
     # edit.py's LOOKS and TIMINGS
-    "looks": {"velocity": {"name": "Velocity", "speed": "snap", "zoom": 0.09, "shake": 9, "flash": 0.22, "cuts": ["slide", "zoom", "white", "blur", "rise"],
+    "looks": {"velocity": {"name": "Velocity", "speed": "snap", "zoom": 0.09, "shake": 9, "flash": 0.22, "cuts": ["slide", "white", "blur", "rise"],
                            "drop": "white", "uses": 2, "guncam": "switch", "contrast": 1.08, "saturation": 1.25, "gamma": 1.06, "tone": 0, "fade": 0, "glow": 0, "shine": 0, "clarity": 0, "blur": 0.7,
                            "sharpen": 0.5, "corners": 4 / 7, "shots": 0.55, **REST},
               "cinematic": {"name": "Cinematic", "speed": "glide", "zoom": 0.035, "shake": 0, "flash": 0, "cuts": ["cut", "dissolve"], "drop": "cut",
@@ -85,7 +85,7 @@ PICTURE = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect wid
 
 start, end = SHOTS[0]["times"][0], SHOTS[-1]["times"][-1]
 DRAFT = {"song": "s1", "style": "velocity", "seconds": round(end - start, 2), "minimum": 61, "maximum": 90, "problem": "", "shots": SHOTS,
-         "spare": ["s0", "s1"], "missing": 0, "record_seconds": 0, "hold": ["gun", "portal", "scope"],
+         "spare": ["s0", "s1"], "missing": 0, "record_seconds": 0, "hold": ["gun", "portal", "burn"],
          "preset": {"timing": "snap", "shots": 0, "zoom": 0, "shake": 0, "flash": 0, "color": "", "vignette": "", "killfeed": True}}
 RECORDING = {"id": 7, "kind": "start", "label": "Recording clips", "state": "running", "text": "Recording clip 3 of 7", "fraction": 0.42}
 SCENARIOS = {

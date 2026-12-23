@@ -260,13 +260,22 @@ def read_beats(path):
 
 PLAN_FIELDS = ("id", "score", "order", "start", "end", "kills", "reused", "map", "offers")  # what the planner reads
 ORDINARY_NAMES = {"cut": "Hard cut", "dissolve": "Dissolve", "white": "White flash", "slide": "Slide", "rise": "Slide up",
-                  "zoom": "Zoom", "blur": "Blur"}
+                  "blur": "Blur"}
 
 # --- Choosing a video ----------------------------------------------------
 
 def emphasised(clip, chosen):
     """Whether a clip shows its kill messages big: as the person chose, otherwise for smoke kills and wallbangs."""
     return chosen.get(clip["id"], any(tag.split()[-1] in edit.EMPHASIS_TAGS for tag in clip["tags"]))
+
+
+def unscopes(clip):
+    """The seconds of a planned clip at which a scope comes off after a kill seen in first person."""
+    cam, found = clip.get("camera"), [off for off in (clip["offers"] or {}).get("unscopes", []) if off is not None]
+    if not cam:
+        return found
+    switched = csdm.seconds(clip, clip["kills"][-1]) - SWITCH_EARLY
+    return [off for off in found if off < switched] if cam["shape"] == "switch" else []
 
 
 def length_words(seconds):
@@ -313,7 +322,8 @@ def choose(body):
     usable = [c for c in library() if c["captured"] and not c["used"] and c["id"] not in left_out]
     # The planner is on the server: it gets what it reads of each clip (no files), the songs' beats and the choices.
     best = remote.plan({
-        "choice": {"song": song, "style": style, "timing": None, "off": off, "drop": drop, "order": body.get("order"),
+        # The scope is an effect here, so the planner may never use it as a transition, as it once did: always "off" there.
+        "choice": {"song": song, "style": style, "timing": None, "off": sorted({*off, "scope"}), "drop": drop, "order": body.get("order"),
                    "cuts": cuts, "cams": cams, **({"seconds": seconds} if seconds else {}), **({"look": look} if look else {})},
         "clips": [{k: c[k] for k in PLAN_FIELDS} for c in usable],
         "songs": [{"id": s, "uses": all_songs[s]["uses"], "music": {k: read_beats(find_song(s))[k] for k in ("beats", "bars", "drop", "peaks", "duration")}}
@@ -324,7 +334,12 @@ def choose(body):
     # one per shot: a replay is its clip again, with the camera it is filmed from
     best["clips"] = [{**best["usable"][s["parent"] or s["id"]], "camera": s["camera"], "parent": s["parent"]}
                      for s in best["line"]["shots"]] if best["line"] else []
-    for shot, clip in zip(best["line"]["shots"] if best["line"] else [], best["clips"]):
+    best["preset"]["scope"] = int("scope" not in off)
+    shots = best["line"]["shots"] if best["line"] else []
+    edit.replace_zoom(shots)
+    for shot, clip, after in zip(shots, best["clips"], [*shots[1:], None]):
+        # not in the intro and outro: they show a kill too briefly, or from a free camera
+        shot["scopes"] = edit.scopes(shot, best["preset"], unscopes(clip), after) if best["preset"]["scope"] and not shot.get("part") else []
         shot["hits"] = edit.hits(shot["source"], [csdm.seconds(clip, t) for t in clip["headshots"]])
         shot["emphasis"] = not shot.get("part") and emphasised(clip, emphasis)
         # the flight into the player's head is a frozen moment, before any kill
@@ -617,7 +632,7 @@ def show_draft():
     # video: the small copies to play, none until they are made. failed: why they never will be
     shots = [{k: s[k] for k in ("id", "times", "source", "length", "drop", "transition", "camera", "parent")}
              | {"part": s.get("part"), "black": s.get("black"), "curve": edit.curve(s, best["preset"]), "steps": s.get("steps"), "radar": s.get("radar"), "hold": s.get("hold", 0),
-                "emphasis": s["emphasis"], "feed": s["feed"], "baked": s["baked"], "feedArt": f"/files/preview/{c['id']}-feed.png", "hits": s["hits"], "unrecorded": bool(to_record([c])), "failed": why_broken(c), "outdated": looks_old(c),
+                "emphasis": s["emphasis"], "feed": s["feed"], "scopes": s["scopes"], "baked": s["baked"], "feedArt": f"/files/preview/{c['id']}-feed.png", "hits": s["hits"], "unrecorded": bool(to_record([c])), "failed": why_broken(c), "outdated": looks_old(c),
                 "video": stem if not why_broken(c) and not (c["camera"] and unprepared([c]))
                          and fresh(PREVIEW / f"{(stem := footage(c)[1])}.mp4", footage(c)[0]) else None}
              for s, c in zip(best["line"]["shots"], best["clips"])] if best["line"] else []

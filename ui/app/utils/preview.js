@@ -38,6 +38,16 @@ export function feedBottom(shot, at, vertical) {
   return rows.some(r => vertical ? r.width > 378 : shot.emphasis && r.own) ? 186 + 34 * Math.min(rows.length, 5) : 0
 }
 
+/** How much larger than usual a shot's picture is at music time t, and the radius of the lens it is seen through, while
+ * a scope comes off after a kill (0: all of it is seen): scope() in edit.py. at: the second of the clip that shows. Its
+ * small copy has half the frames, so the scope can still be there: that picture is not enlarged. */
+export function scope(shot, t, at = Infinity) {
+  const span = (shot?.scopes ?? []).find(([start, stop, off]) => start <= t && t < stop && at > off - 0.002)
+  if (!span) return [1, 0]
+  const left = (1 - (t - span[0]) / (span[1] - span[0])) ** 3
+  return [1 + 1.2 * left, 1130 - 698 * left]
+}
+
 /** The angle of a preset's dark corners, in radians. MontCS's presets write it as a part of PI ("vignette=PI/7"), a look
  * of one's own as a number ("vignette=0.448799"). */
 export function corners(vignette) {
@@ -79,9 +89,9 @@ const SILENT = 1500  // ms a decoder may take to answer; three starting at once 
 const CALLOUT = 1.5  // seconds the big kill messages show after a kill, as in edit.py
 const SOON = 5  // seconds of clips that are here before it plays
 const SHOWN = 0.15  // seconds from a kill until its message is in the picture, as in moves.py
-const MIXES = ['none', 'fade', 'fadewhite', 'smoothleft', 'smoothup', 'zoomin', 'hblur']
+const MIXES = ['none', 'fade', 'fadewhite', 'smoothleft', 'smoothup', 'hblur']
 // The transitions of moves.py. The numbers they run on come from frames() there, compose() draws the same as blend().
-const MOVES = {gun: 9, dive: 10, flick: 11, portal: 12, scope: 13, burn: 14, radar: 15}
+const MOVES = {gun: 9, dive: 10, flick: 11, portal: 12, burn: 13, radar: 14}
 const ART = {gun: s => `/files/preview/${s.id}-gun.png`, portal: s => `/files/preview/${s.id}-outline.png`, burn: s => `/files/preview/${s.id}-flash.png`}
 const VERTEX = `attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }`
 const FRAGMENT = `precision highp float;
@@ -92,6 +102,7 @@ uniform vec4 v, v1, v2, v3;
 uniform vec3 next;  // v.xyz one frame later
 uniform vec4 moveA, moveB;   // zoom margin, shift x, shift y, flash
 uniform float hideA, hideB;  // down to where the killfeed in the picture itself has to be hidden, or 0
+uniform vec2 scopeA, scopeB;  // a scope coming off: how much larger the picture is, and the lens's radius
 uniform float hasA, hasB, progress, vertical, vignette;
 uniform int mix_;
 uniform vec4 grade;          // contrast, saturation, gamma, tone
@@ -101,7 +112,9 @@ const vec2 SIZE = vec2(1920., 1080.);
 ${GRADED}
 ${CORNERED}
 
-vec3 game(sampler2D tex, float hide, vec2 at) {
+vec3 game(sampler2D tex, float hide, vec2 lens, vec2 at) {
+  float away = length((at - .5) * SIZE);
+  at = .5 + (at - .5) / lens.x;
   at.y = clamp(at.y, .001, .999);
   vec3 c = texture2D(tex, at).rgb;
   vec2 p = at * SIZE;
@@ -110,28 +123,29 @@ vec3 game(sampler2D tex, float hide, vec2 at) {
     vec3 above = texture2D(tex, vec2(p.x, 352. - p.y) / SIZE).rgb, below = texture2D(tex, vec2(p.x, 2. * hide - p.y) / SIZE).rgb;
     c = mix(c, mix(above, below, smoothstep(176., hide, p.y)), min(there, 1.));
   }
+  if (lens.y > 0.) c *= 1. - smoothstep(lens.y - 14., lens.y, away);  // through_scope() in moves.py
   return c;
 }
 vec2 spot(vec2 at, vec4 move) {
   vec2 s = vertical > .5 ? vec2(.5 + (at.x - .5) * 608. / 1920., at.y) : at;
   return move.x + s * (1. - 2. * move.x) + move.yz;
 }
-vec3 clip(sampler2D tex, float has, vec4 move, float hide, vec2 at) {
+vec3 clip(sampler2D tex, float has, vec4 move, float hide, vec2 lens, vec2 at) {
   if (has < .5) return vec3(.09, .13, .17);
-  return graded(game(tex, hide, spot(at, move)) + move.w, grade, fade);
+  return graded(game(tex, hide, lens, spot(at, move)) + move.w, grade, fade);
 }
-vec3 A(vec2 at) { return clip(a, hasA, moveA, hideA, at); }
-vec3 B(vec2 at) { return clip(b, hasB, moveB, hideB, at); }
+vec3 A(vec2 at) { return clip(a, hasA, moveA, hideA, scopeA, at); }
+vec3 B(vec2 at) { return clip(b, hasB, moveB, hideB, scopeB, at); }
 
 vec2 through(mat3 m, vec2 p) { vec3 h = m * vec3(p, 1.); return h.xy / h.z; }
-vec3 sweep(sampler2D tex, float hide, mat3 from, mat3 to, vec2 p) {
+vec3 sweep(sampler2D tex, float hide, vec2 lens, mat3 from, mat3 to, vec2 p) {
   vec3 c = vec3(0.);
   float grain = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);  // fine noise instead of stripes
   for (int i = 0; i < 14; i++) {
     float k = (float(i) + grain) / 14. * .8;
     vec2 s = through(from * (1. - k) + to * k, p) / SIZE;
     s = 1. - abs(mod(s, 2.) - 1.);  // mirrored past the edges
-    c += game(tex, hide, s);
+    c += game(tex, hide, lens, s);
   }
   return c / 14.;
 }
@@ -192,24 +206,22 @@ vec3 model(mat3 rays, vec3 eye, vec2 p, out float away) {
   return c;
 }
 vec3 compose(vec2 p) {
-  vec2 off = p - SIZE / 2.;
   if (mix_ == 9) {
     float slid = -a0[2][0], soft = max(abs(a1[2][0] - a0[2][0]), 2.);
     float there = v.x > 0. ? smoothstep(0., 1., (p.x - slid) / soft) : smoothstep(0., 1., (1920. + slid - p.x) / soft);
-    return mix(mix(sweep(b, hideB, b0, b1, p), sweep(a, hideA, a0, a1, p), there), game(a, hideA, p / SIZE),
+    return mix(mix(sweep(b, hideB, scopeB, b0, b1, p), sweep(a, hideA, scopeA, a0, a1, p), there), game(a, hideA, scopeA, p / SIZE),
       texture2D(art, p / SIZE).r * (1. - v.y));
   }
-  if (mix_ <= 11) return progress < .5 ? sweep(a, hideA, a0, a1, p) : sweep(b, hideB, b0, b1, p);
+  if (mix_ <= 11) return progress < .5 ? sweep(a, hideA, scopeA, a0, a1, p) : sweep(b, hideB, scopeB, b0, b1, p);
   if (mix_ == 12) {
     float edge = (texture2D(art, through(m0, p) / SIZE).r - .5) * 32. * v.x;
     float inside = smoothstep(-1., 1., edge) * v.y, near = min(edge, 0.) / 9.;
-    return mix(sweep(a, hideA, a0, a1, p), sweep(b, hideB, b0, b1, p), inside)
+    return mix(sweep(a, hideA, scopeA, a0, a1, p), sweep(b, hideB, scopeB, b0, b1, p), inside)
       + exp(-near * near) * (1. - inside) * (1. - progress) * v.y * vec3(1., .35, .35);
   }
-  if (mix_ == 13) return (mix(sweep(a, hideA, a0, a1, p), sweep(b, hideB, b0, b1, p), v.y) + v.z) * (1. - smoothstep(v.x - 14., v.x, length(off)));
-  if (mix_ == 14) {
+  if (mix_ == 13) {
     float gone = smoothstep(0., .08, texture2D(art, p / SIZE).r - 1. + 1.1 * progress);
-    return mix(sweep(a, hideA, a0, a0, p), sweep(b, hideB, b0, b0, p), gone) + (1. - abs(2. * gone - 1.)) * (1. - progress) * vec3(1.3, .8, .3);
+    return mix(sweep(a, hideA, scopeA, a0, a0, p), sweep(b, hideB, scopeB, b0, b0, p), gone) + (1. - abs(2. * gone - 1.)) * (1. - progress) * vec3(1.3, .8, .3);
   }
   vec3 c = vec3(0.);
   float away, grain = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -220,8 +232,8 @@ vec3 compose(vec2 p) {
     if (i == 0) away = far;
   }
   // the footage turns into the model from the player outwards, and back at the other end
-  if (v3.x < FAR) c = mix(sweep(a, hideA, a0, a0, p), c, spread(away, v3.x)) + front(away, v3.x);
-  if (v3.y > 0.) c = mix(c, sweep(b, hideB, b0, b0, p), spread(away, v3.y)) + front(away, v3.y);
+  if (v3.x < FAR) c = mix(sweep(a, hideA, scopeA, a0, a0, p), c, spread(away, v3.x)) + front(away, v3.x);
+  if (v3.y > 0.) c = mix(c, sweep(b, hideB, scopeB, b0, b0, p), spread(away, v3.y)) + front(away, v3.y);
   return c;
 }
 void main() {
@@ -234,8 +246,7 @@ void main() {
   else if (mix_ == 2) c = p < .5 ? mix(A(uv), vec3(1.), smoothstep(0., .4, p)) : mix(vec3(1.), B(uv), smoothstep(.5, 1., p));
   else if (mix_ == 3) c = mix(A(uv), B(uv), smoothstep(0., 1., uv.x + p * 2. - 1.));
   else if (mix_ == 4) c = mix(A(uv), B(uv), smoothstep(0., 1., uv.y + p * 2. - 1.));
-  else if (mix_ == 5) c = mix(A(.5 + (uv - .5) * max(1. - p * 2., .02)), B(uv), smoothstep(.5, 1., p));
-  else if (mix_ == 6) {
+  else if (mix_ == 5) {
     float spread = .22 * (1. - abs(p * 2. - 1.));
     c = vec3(0.);
     for (int i = 0; i < 12; i++) { vec2 at = vec2(clamp(uv.x + spread * (float(i) / 11. - .5), 0., 1.), uv.y); c += mix(A(at), B(at), p); }
@@ -645,6 +656,7 @@ export class Preview {
       uniform(unit ? 'hasB' : 'hasA', shot && held[unit] === shot.id ? 1 : 0)
       uniform(unit ? 'moveB' : 'moveA', ...(shot ? this.move(shot, t, shot === to ? echo : []) : [0, 0, 0, 0]))
       uniform(unit ? 'hideB' : 'hideA', feedBottom(shot, shown[unit], view.vertical))
+      uniform(unit ? 'scopeB' : 'scopeA', ...scope(shot, t, shown[unit]))
     })
     if (own) {
       const at = Math.min(frame, to.steps.length - 1), k = Math.min(Math.floor(at), to.steps.length - 2), between = at - k

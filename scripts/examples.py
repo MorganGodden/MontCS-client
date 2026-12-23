@@ -61,8 +61,10 @@ def planned(preset, *cuts, clips=None):
     clips = clips or [CLIP] * (len(cuts) + 1)
     ids = "abc"[:len(clips)]
     asked = [{**c, "id": i, "score": 3 - n, "order": n} for n, (c, i) in enumerate(zip(clips, ids))]
-    preset = {**preset, "cuts": {f"{a}>{b}": cut for a, b, cut in zip(ids, ids[1:], cuts)}}
+    preset = {**preset, "cuts": {f"{a}>{b}": cut for a, b, cut in zip(ids, ids[1:], cuts)},
+              "moves": [m for m in preset["moves"] if m in moves.MOVES]}  # the planner still knows the scope as one
     shots = planner.draft(asked, MUSIC, preset, 40, list(ids), 1)["shots"]
+    edit.replace_zoom(shots)
     if any(edit.kind_of(s["transition"]) != cut for s, cut in zip(shots[1:], cuts)):
         return None  # these clips do not offer it
     for s in shots:
@@ -102,7 +104,9 @@ def loops():
 def rendered(preset, shown, kind, silence, tmp):
     """The loop as an export renders it, and where it starts in that file. An error says what is not recorded."""
     shots, start, end = shown
-    for s in shots:
+    for s, after in zip(shots, [*shots[1:], None]):
+        if preset.get("scope", 1):  # the planner's presets do not know this effect
+            s["scopes"] = edit.scopes(s, preset, app.unscopes({**s["of"], "camera": s["camera"]}), after)
         s["clip"], s["art"] = app.footage({**s["of"], "camera": s["camera"]})[0], app.PREVIEW / s["of"]["id"]
         s.update(feed=killfeed.prepare(s["of"], csdm.steam_id(), app.PREVIEW / s["of"]["id"]), feed_art=str(s["art"]),
                  baked=any(csdm.baked(p) for p in (app.filmed({**s["of"], "camera": s["camera"]}) if s["camera"] else [s["clip"]])))
@@ -164,6 +168,15 @@ def held(moment, seconds, hit, rate=0):
              "of": CLIP, "held": True}], times[0], times[-1]
 
 
+def unscoping():
+    """The best clip with a kill through a sniper's scope, around the moment the scope comes off, or None."""
+    for c in CLIPS:
+        if found := app.unscopes({**c, "camera": None}):
+            times = [START, START + 0.4, START + 1]
+            return [{"times": times, "source": [found[0] - 0.4, found[0], found[0] + 0.6], "length": (c["end"] - c["start"]) / csdm.TICK,
+                     "transition": None, "camera": None, "of": c, "held": True}], times[0], times[-1]
+
+
 SHARP = "crop=48:54:1236:790,scale=672:756:flags=neighbor,"  # the sticker on the gun, much larger: it changes single pixels
 GOLD = "0xdcb866"
 ZOOMED = 1 + planner.preset_without("velocity")["zoom"]
@@ -180,6 +193,7 @@ def pairs():
         "zoom": (held(settled, 0.55, 0.06), "landscape", 5, "", stacked, FRAME),
         "shake": (held(0.02, 0.55, 0.06), "landscape", 5, "crop=320:180:1058:41,", stacked, CROSS),
         "flash": (held(settled, 0.3, 0.05), "landscape", 8, "", stacked, ""),
+        "scope": (unscoping(), "landscape", 3, "", stacked, ""),
         # a fast turn, as fast as Velocity skips dead time: its few frames, one after another
         "shutter": (held(0.22, 4 / 60, 2 / 60, rate=4.5), "landscape", 30, "", stacked, ""),
         "color": (held(0.02, 4, 2), "landscape", 1, "crop=960:1080:960:0,", wiped, ""),
@@ -218,12 +232,14 @@ def heard(part, slow, length, tmp, _):
 
 
 def pair(effect, shown, kind, slow, part, way, lines, silence):
+    if not shown:
+        return f"pair-{effect}: left out, no clip offers it"
     velocity = planner.preset_without("velocity")
     keep = () if shown[0][0].get("held") else ("speed",)  # held() sets its own speed
     off = planner.preset_without("velocity", [e for e in edit.EFFECTS if e not in keep])
     with tempfile.TemporaryDirectory(dir=app.DATA) as tmp:
         tmp = Path(tmp)
-        for k, preset in enumerate((off, {**off, effect: velocity[effect] or 0.5})):
+        for k, preset in enumerate((off, {**off, effect: velocity.get(effect, 1) or 0.5})):
             video, at, length = rendered(preset, shown, kind, silence, tmp / f"r{k}")
             video.rename(tmp / f"{k}.mp4")
         length = float(length)
@@ -232,7 +248,8 @@ def pair(effect, shown, kind, slow, part, way, lines, silence):
         sheet(tmp / "pair.mp4", f"pair-{effect}", 432, length * slow)
         if way is heard:  # an image has no sound: this plays when it is asked for
             shutil.move(tmp / "pair.mp4", app.EXAMPLES / f"pair-{effect}.mp4")
-    return f"pair-{effect}: {length * slow:.1f} s"
+    of = shown[0][0]["of"]
+    return f"pair-{effect}: {length * slow:.1f} s" + (f", with another clip ({of['map']}, {', '.join(of['weapons'])})" if of is not CLIP else "")
 
 
 # --- CS2 itself, recorded with each game setting (game.py) ----------------

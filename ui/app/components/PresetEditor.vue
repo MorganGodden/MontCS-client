@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Every setting of a preset (DESIGN.md, Presets), in groups: a slider, a list, toggles or a pair of choices per row. It
 // changes nothing itself: it says what changed (change) and what the person is on (focus: a setting, or an option of one,
-// "moves:scope"), for its example. Pointing at a row does not count: the example would start over with every row passed or
+// "moves:portal"), for its example. Pointing at a row does not count: the example would start over with every row passed or
 // scrolled by. locked: MontCS's own, to look at. pop: a setting whose example is a loop shows it in a popover beside its
 // row, while the row is pointed at or has the focus (the Presets page, whose example is the still).
 import type { Control, Preset } from '~/utils/presets'

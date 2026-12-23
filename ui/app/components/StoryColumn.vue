@@ -22,15 +22,15 @@ const kicker = computed(() => mode.value === 'clip' ? [shot.value!.part ? cap(sh
 // --- Words, written for the sentence: each reads in it whatever is chosen
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 const INTO: Record<string, string> = {
-  cut: 'with a hard cut', dissolve: 'with a dissolve', white: 'with a white flash', slide: 'with a slide', rise: 'with a slide up', zoom: 'with a zoom',
-  blur: 'with a blur', scope: 'through the scope', portal: 'through a victim portal', dive: 'with a target dive', radar: 'with a map flight',
+  cut: 'with a hard cut', dissolve: 'with a dissolve', white: 'with a white flash', slide: 'with a slide', rise: 'with a slide up',
+  blur: 'with a blur', portal: 'through a victim portal', dive: 'with a target dive', radar: 'with a map flight',
   flick: 'with a flick-through', gun: 'with the gun staying', burn: 'with a muzzle burn',
 }
 const CAMERA: Record<string, string> = { pov: 'in first person', whole: 'with the gun cam', switch: 'with the gun cam from the kill', replay: 'with a replay after' }
 const ANGLE: Record<string, string> = { rifle: 'behind the gun', face: 'facing the player', orbit: 'circling' }
 const into = (kind: string) => INTO[kind] ?? `with ${(state.value.moves[kind] ?? state.value.ordinary[kind] ?? kind).toLowerCase()}`
 const filmed = (shape: string) => CAMERA[shape] ?? state.value.shapes[shape].toLowerCase()
-// a choice under 'Comes in' leaves out the 'with a' the sentence needs: 'Hard cut', 'The gun staying', 'Through the scope'
+// a choice under 'Comes in' leaves out the 'with a' the sentence needs: 'Hard cut', 'The gun staying', 'Through a victim portal'
 const wayIn = (kind: string) => cap(into(kind).replace(/^with (an? )?/, ''))
 const from = (angle: string) => ANGLE[angle] ?? state.value.angles[angle].toLowerCase()
 

@@ -6,7 +6,7 @@
 export type Preset = {
   name: string, speed: string, zoom: number, shake: number, flash: number, cuts: string[], drop: string, moves: string[], uses: number,
   guncam: string, contrast: number, saturation: number, gamma: number, tone: number, fade: number, glow: number,
-  shine: number, corners: number, clarity: number, sharpen: number, blur: number, shots: number, killfeed: boolean, intro: string, outro: string,
+  shine: number, corners: number, clarity: number, sharpen: number, blur: number, shots: number, scope: boolean, killfeed: boolean, intro: string, outro: string,
 }
 export type PresetKey = Exclude<keyof Preset, 'name'>
 
@@ -20,15 +20,15 @@ export function isReserved(name: string, builtIn: Record<string, Preset> = {}) {
   return (theirs.length ? theirs : ['velocity', 'cinematic']).includes(plainName(name))
 }
 export const SPEEDS: [string, string][] = [['snap', 'Snap'], ['glide', 'Glide'], ['impact', 'Impact'], ['rush', 'Rush'], ['none', 'No speed changes']]
-export const CUTS: [string, string][] = [['cut', 'Hard cut'], ['dissolve', 'Dissolve'], ['white', 'White flash'], ['slide', 'Slide'], ['rise', 'Slide up'], ['zoom', 'Zoom'], ['blur', 'Blur']]
-export const MOVES: [string, string][] = [['scope', 'Through the scope'], ['portal', 'Victim portal'], ['dive', 'Target dive'], ['radar', 'Map flight'], ['flick', 'Flick-through'], ['gun', 'Gun stays'], ['burn', 'Muzzle burn']]  // MOVES in moves.py
+export const CUTS: [string, string][] = [['cut', 'Hard cut'], ['dissolve', 'Dissolve'], ['white', 'White flash'], ['slide', 'Slide'], ['rise', 'Slide up'], ['blur', 'Blur']]
+export const MOVES: [string, string][] = [['portal', 'Victim portal'], ['dive', 'Target dive'], ['radar', 'Map flight'], ['flick', 'Flick-through'], ['gun', 'Gun stays'], ['burn', 'Muzzle burn']]  // MOVES in moves.py
 export const CAMERAS: [string, string][] = [['pov', 'Off: first person'], ['switch', 'From the last kill'], ['replay', 'Replay after'], ['whole', 'The whole clip']]
 
 export const INTROS: [string, string][] = [['none', 'Off'], ['montage', 'Rapid kills, then black'], ['slow', 'Slow shot of you'], ['frozen', 'Fly-in, time frozen']]
 export const OUTROS: [string, string][] = [['none', 'Off'], ['you', 'You, then black'], ['victim', 'Last victim, you, then black']]
 
 /** Settings that presets shared, and videos made, before do not have yet (ADDED in edit.py). */
-const ADDED: Partial<Preset> = { gamma: 1, fade: 0, glow: 0, shine: 0, clarity: 0, moves: MOVES.map(m => m[0]), killfeed: true, intro: 'none', outro: 'none' }
+const ADDED: Partial<Preset> = { gamma: 1, fade: 0, glow: 0, shine: 0, clarity: 0, moves: MOVES.map(m => m[0]), scope: true, killfeed: true, intro: 'none', outro: 'none' }
 
 /** One setting in the editor. A range is shown as `scale` times the value, in steps of `step`; chips are any of the
  * options, `least` of them or more; a pair is one of two. */
@@ -43,7 +43,8 @@ export const GROUPS: [string, Control[]][] = [
   ['On the kill', [
     { id: 'zoom', label: 'Zoom', kind: 'range', min: 0, max: 30, step: 1, scale: 200, unit: '%' },
     { id: 'shake', label: 'Shake', kind: 'range', min: 0, max: 40, step: 2, scale: 2, unit: ' px' },
-    pct('flash', 'White flash', 50), pct('shots', 'Gunshots')]],
+    pct('flash', 'White flash', 50),
+    { id: 'scope', label: 'Scope', kind: 'pair', options: [[true, 'On'], [false, 'Off']] }, pct('shots', 'Gunshots')]],
   ['Transitions', [
     { id: 'moves', label: 'From your clips', kind: 'chips', options: MOVES, least: 0 },
     { id: 'uses', label: 'Each of them', kind: 'pair', options: [[1, 'Once a video'], [2, 'Twice']] },
@@ -68,7 +69,7 @@ export function toggled(c: Control, now: string[], value: string) {
   return next.length < c.least! ? now : next
 }
 
-/** A setting as it reads: "9%", "Off", "+8%", "Snap", "slide, zoom". */
+/** A setting as it reads: "9%", "Off", "+8%", "Snap", "Slide, Blur". An export can name a cut MontCS no longer has. */
 export function says(c: Control, preset: Preset): string {
   const v = preset[c.id] ?? ADDED[c.id]
   if (c.kind === 'range') {
@@ -78,7 +79,7 @@ export function says(c: Control, preset: Preset): string {
   }
   if (c.kind === 'chips') {
     const on = v as string[]
-    return !on.length ? 'None' : on.length === c.options!.length && on.length > 2 ? 'All' : on.map(x => c.options!.find(o => o[0] === x)?.[1] ?? x).join(', ')
+    return !on.length ? 'None' : on.length === c.options!.length && on.length > 2 ? 'All' : on.map(x => c.options!.find(o => o[0] === x)?.[1] ?? x[0]!.toUpperCase() + x.slice(1)).join(', ')
   }
   return c.options!.find(o => o[0] === v)?.[1] ?? String(v)
 }
@@ -90,7 +91,7 @@ export const movesSay = (p: Preset) => p.speed === 'none' && p.moves.some(m => m
 const OFF: Record<string, Partial<Preset>> = {
   speed: { speed: 'none' }, shutter: { blur: 0 }, zoom: { zoom: 0 }, shake: { shake: 0 }, flash: { flash: 0 }, transitions: { cuts: ['cut'], drop: 'cut', moves: [] },
   color: { contrast: 1, saturation: 1, gamma: 1, tone: 0, fade: 0 }, glow: { glow: 0 }, shine: { shine: 0 }, vignette: { corners: 0 }, clarity: { clarity: 0 },
-  sharpen: { sharpen: 0 }, shots: { shots: 0 }, killfeed: { killfeed: false }, guncam: { guncam: 'pov' },
+  sharpen: { sharpen: 0 }, shots: { shots: 0 }, scope: { scope: false }, killfeed: { killfeed: false }, guncam: { guncam: 'pov' },
 }
 const alike = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export const hasEffect = (effect: string, preset: Preset) => !Object.entries(OFF[effect]!).every(([k, v]) => alike(preset[k as PresetKey], v))
@@ -126,6 +127,13 @@ export function readShared(code: string): Preset {
   if (!got || typeof got !== 'object' || !['preset', 'look'].includes(got.montcs)) throw new Error(UNREADABLE)  // look: what they were called before
   got = { ...ADDED, ...got }
   const name = typeof got.name === 'string' ? got.name.trim().replace(/\s+/g, ' ').slice(0, 40) : ''
+  // shared before the Zoom and Through the scope transitions went: without_removed() in edit.py
+  if (Array.isArray(got.cuts) && got.cuts.includes('zoom')) {
+    const left = got.cuts.filter((c: any) => c !== 'zoom')
+    got.cuts = left.length ? left : ['rise']
+  }
+  if (got.drop === 'zoom') got.drop = 'rise'
+  if (Array.isArray(got.moves)) got.moves = got.moves.filter((m: any) => m !== 'scope')
   const usable = (c: Control) => {
     const v = got[c.id]
     if (c.kind === 'range') return typeof v === 'number' && v * c.scale! >= c.min! - 1e-9 && v * c.scale! <= c.max! + 1e-9

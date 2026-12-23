@@ -53,14 +53,14 @@ def grade(contrast, saturation, gamma=1.0):
 PRESETS = {
     "velocity": {
         "timing": "snap", "shutter": 0.7,
-        "zoom": 0.09, "flash": 0.22, "shake": 9,
-        "transitions": [("smoothleft", 16), ("zoomin", 16), ("fadewhite", 10), ("hblur", 16), ("smoothup", 16)],
+        "zoom": 0.09, "flash": 0.22, "shake": 9, "scope": 1,
+        "transitions": [("smoothleft", 16), ("fadewhite", 10), ("hblur", 16), ("smoothup", 16)],
         "drop": ("fadewhite", 12), "repeat": 2, "shots": 0.55, "killfeed": 1, "guncam": ("switch", "rifle"),
         "color": grade(1.08, 1.25, 1.06), "grade": [1.08, 1.25, 1.06, 0, 0], "sharpen": "unsharp=5:5:0.5",
         "glow": 0, "shine": 0, "clarity": 0, "vignette": "vignette=PI/7"},
     "cinematic": {
         "timing": "glide", "shutter": 0.5,
-        "zoom": 0.035, "flash": 0, "shake": 0,
+        "zoom": 0.035, "flash": 0, "shake": 0, "scope": 1,
         "transitions": [("fade", 2), ("fade", 2), ("fade", 24)],
         "drop": ("fade", 2), "repeat": 1, "shots": 0.4, "killfeed": 1, "guncam": ("replay", "rifle"),
         "color": f"{grade(1.05, 0.88)},colorbalance=bs=0.04:rh=0.03:bh=-0.03", "grade": [1.05, 0.88, 1.0, 1, 0],
@@ -70,25 +70,25 @@ PRESETS = {
 # MontCS's two presets, as the page calls them and its editor sets them: the page copies one to start one of one's own.
 # In here and on the server a preset is a look, because what the planner makes of one is a preset already (PRESETS,
 # look_preset there). All a video is made with is in it, but its length, its formats and how CS2 records (game.py, capture.json).
-# The server does not know moves (the transitions made from clips that it uses) and killfeed (on vertical): they reach it
+# The server does not know moves (the transitions made from clips that it uses), scope and killfeed (on vertical): they reach it
 # as effects switched off (look_off). zoom is a share of the picture, shake pixels, flash, tone, fade, glow, shine,
 # clarity, blur (the shutter), sharpen, corners (of a quarter turn of vignette angle) and shots 0 to 1; cuts and drop are ORDINARY names, uses how
 # many times a video may use each transition from clips, guncam a SHAPES name. A copy of Velocity looks as Velocity does.
 # Their names are theirs alone: no look of one's own takes one (reserved()), and they cannot be deleted.
 LOOKS = {
     "velocity": {"name": "Velocity", "speed": "snap", "zoom": 0.09, "shake": 9, "flash": 0.22,
-                 "cuts": ["slide", "zoom", "white", "blur", "rise"], "drop": "white", "uses": 2, "guncam": "switch",
+                 "cuts": ["slide", "white", "blur", "rise"], "drop": "white", "uses": 2, "guncam": "switch",
                  "contrast": 1.08, "saturation": 1.25, "gamma": 1.06, "tone": 0, "fade": 0, "glow": 0, "shine": 0,
                  "corners": 4 / 7, "clarity": 0, "sharpen": 0.5, "blur": 0.7, "shots": 0.55,
-                 "moves": list(moves.MOVES), "killfeed": True, "intro": "none", "outro": "none"},
+                 "moves": list(moves.MOVES), "scope": True, "killfeed": True, "intro": "none", "outro": "none"},
     "cinematic": {"name": "Cinematic", "speed": "glide", "zoom": 0.035, "shake": 0, "flash": 0,
                   "cuts": ["cut", "dissolve"], "drop": "cut", "uses": 1, "guncam": "replay",
                   "contrast": 1.05, "saturation": 0.88, "gamma": 1.0, "tone": 1, "fade": 0, "glow": 0, "shine": 0,
                   "corners": 2 / 3, "clarity": 0, "sharpen": 0.3, "blur": 0.5, "shots": 0.4,
-                  "moves": list(moves.MOVES), "killfeed": True, "intro": "none", "outro": "none"},
+                  "moves": list(moves.MOVES), "scope": True, "killfeed": True, "intro": "none", "outro": "none"},
 }
 LOOK_KEYS = {k for k in LOOKS["velocity"] if k != "name"}
-CLIENT_KEYS = {"moves", "killfeed"}  # what the server does not know
+CLIENT_KEYS = {"moves", "scope", "killfeed"}  # what the server does not know
 # settings looks kept or shared before did not have yet
 ADDED = {"gamma": 1.0, "fade": 0, "glow": 0, "shine": 0, "clarity": 0, "intro": "none", "outro": "none", **{k: LOOKS["velocity"][k] for k in CLIENT_KEYS}}
 
@@ -100,7 +100,7 @@ def reserved(name):
 
 # Effects that can be switched off. Each name is also the preset key it controls.
 EFFECTS = {"speed": "Speed changes", "shutter": "Motion blur", "zoom": "Zoom on kills", "shake": "Shake on kills",
-           "flash": "White flashes", "transitions": "Transitions", "color": "Colour grade", "glow": "Glow", "shine": "Shine",
+           "flash": "White flashes", "scope": "Scope on kills", "transitions": "Transitions", "color": "Colour grade", "glow": "Glow", "shine": "Shine",
            "vignette": "Dark corners", "clarity": "Clarity", "sharpen": "Sharpening", "shots": "Gunshot sounds",
            "killfeed": "Killfeed on vertical", "guncam": "Gun cam on the drop"}
 # How a clip can use a free camera (guncam.py). A preset's "guncam" is what the drop clip gets, as (shape, angle).
@@ -109,7 +109,7 @@ CUT = ("fade", 2)
 INTROS, OUTROS = ("none", "montage", "slow", "frozen"), ("none", "you", "victim")  # what a look can put around the clips
 # The ordinary transitions, by the name the timeline offers them under: ffmpeg's xfade name and frames.
 ORDINARY = {"cut": CUT, "dissolve": ("fade", 24), "white": ("fadewhite", 10), "slide": ("smoothleft", 16),
-            "rise": ("smoothup", 16), "zoom": ("zoomin", 16), "blur": ("hblur", 16)}
+            "rise": ("smoothup", 16), "blur": ("hblur", 16)}
 FORMATS = ("landscape", "vertical")
 # What a look of one's own may hold: each number's range. The server checks the same (Look in its app.py).
 LOOK_RANGES = {"zoom": (0, 0.15), "shake": (0, 20), "flash": (0, 0.5), "contrast": (0.8, 1.3), "saturation": (0.5, 1.5),
@@ -117,9 +117,23 @@ LOOK_RANGES = {"zoom": (0, 0.15), "shake": (0, 20), "flash": (0, 0.5), "contrast
 MOST_LOOKS = 100
 
 
+def without_removed(look):
+    """A look from before the Zoom transition went (it only enlarged the crosshair): sliding up takes its place, where
+    the look has nothing else. Through the scope went too: it is an effect now. Anything that is not a look comes back as it is."""
+    if not isinstance(look, dict):
+        return look
+    cuts = look.get("cuts")
+    if isinstance(cuts, list) and "zoom" in cuts:
+        look = {**look, "cuts": [c for c in cuts if c != "zoom"] or ["rise"]}
+    if isinstance(look.get("moves"), list):
+        look = {**look, "moves": [m for m in look["moves"] if m != "scope"]}
+    return {**look, "drop": "rise"} if look.get("drop") == "zoom" else look
+
+
 def check_look(look):
     """A look of one's own, as kept or as someone shared it: every setting there and usable, and a name that is not
     one of MontCS's. Returns it with only what a look holds."""
+    look = without_removed(look)
     if not isinstance(look, dict) or not LOOK_KEYS - set(ADDED) <= set(look):
         raise ValueError("That is not a preset MontCS can read.")
     name = " ".join(str(look.get("name", "")).split())
@@ -132,7 +146,7 @@ def check_look(look):
     some = lambda v, known: isinstance(v, list) and all(isinstance(x, str) and x in known for x in v) and len(set(v)) == len(v)
     if not (all(number(look[k], lo, hi) for k, (lo, hi) in LOOK_RANGES.items()) and look["speed"] in (*TIMINGS, "none")
             and some(look["cuts"], ORDINARY) and look["cuts"] and look["drop"] in ORDINARY and some(look["moves"], moves.MOVES)
-            and isinstance(look["killfeed"], bool) and type(look["uses"]) is int and look["uses"] in (1, 2) and look["guncam"] in SHAPES
+            and isinstance(look["killfeed"], bool) and isinstance(look["scope"], bool) and type(look["uses"]) is int and look["uses"] in (1, 2) and look["guncam"] in SHAPES
             and look["intro"] in INTROS and look["outro"] in OUTROS):
         raise ValueError(f"{name} has a setting MontCS cannot use.")
     return {k: look[k] for k in ("name", *sorted(LOOK_KEYS))}
@@ -140,7 +154,7 @@ def check_look(look):
 
 def look_off(look):
     """What a look of one's own leaves out, as the effects the server is asked to switch off."""
-    return [m for m in moves.MOVES if m not in look["moves"]] + ([] if look["killfeed"] else ["killfeed"])
+    return [m for m in moves.MOVES if m not in look["moves"]] + [k for k in ("scope", "killfeed") if not look[k]]
 
 
 def check_looks(kept):
@@ -181,6 +195,11 @@ CALLOUT_RIGHT, FEED_MOST = 1670, {"landscape": 1640, "vertical": 1040}
 POP = 0.35  # how much larger than at rest they pop in
 # Recordings from before CS2 was told to leave its killfeed out have it in the picture ("baked"): hide_feed().
 BAKED_ROWS_REACH = FEED_RIGHT - (W + 608) // 2  # rows longer than this reach into the vertical crop
+# The kill effect for a kill through a sniper's scope: CS2 takes the scope off right after the shot, and from then on the
+# picture comes out of it: SCOPE_ZOOM times as large in a lens of the scope's radius, down to all of it as the lens opens.
+# It lasts SCOPE seconds, less when a transition moves the picture sooner, and is left out under SCOPE_LEAST.
+SCOPE, SCOPE_LEAST, SCOPE_ZOOM = 0.4, 0.2, 2.2
+LENS, LENS_OPEN = 432, 1130  # pixels at 1080p: the radius of CS2's scope picture, and one that is past the corners
 EMPHASIS_TAGS = ("wallbang", "smoke")  # clips with these kills are emphasised unless the person says otherwise
 
 
@@ -258,6 +277,13 @@ def kind_of(transition):
     """The name the timeline shows a planned transition under."""
     name, frames = transition
     return name if name in moves.MOVES else "cut" if frames <= 2 else next(k for k, (n, _) in ORDINARY.items() if n == name and k != "cut")
+
+
+def replace_zoom(shots):
+    """Slides up, for as long, where the plan has the Zoom transition: it is gone, but the planner's Velocity can have it."""
+    for shot in shots:
+        if shot["transition"] and shot["transition"][0] == "zoomin":
+            shot["transition"] = [ORDINARY["rise"][0], shot["transition"][1]]
 
 
 def transition_start(shot):
@@ -414,6 +440,33 @@ def feed_rows(shot, at, t, vertical, small=True):
         found.append((i, x, y, size, shown * there))
         y += killfeed.STEP * size * there
     return found
+
+
+def scopes(shot, preset, unscopes, after=None):
+    """When the scope effect runs in a planned shot, as [[from, to, unscope]], from and to in music time. unscopes: the seconds of the clip at
+    which a scope comes off after a kill (moves.facts()). after: the next shot, whose transition it is over before."""
+    t = np.arange(shot["times"][0], shot["times"][-1], STEP)
+    at, end, still, found = remap(shot, preset, t), shot["times"][-1], np.inf, []
+    if after:
+        end = transition_start(after) / OUT_FPS + after.get("hold", 0) / OUT_FPS
+        if after["transition"][0] in moves.HOLD:  # the clip stands still there: a scope that is still up stays up
+            still = shot["source"][-2] + moves.SHOWN
+    for off in unscopes:
+        if at[0] <= off < min(at[-1], still):
+            start = float(np.interp(off, at, t))
+            if (stop := min(start + SCOPE, end)) - start >= SCOPE_LEAST:
+                found.append([float(np.ceil(start * 1e4) / 1e4), round(stop, 4), off])  # never a frame early
+    return found
+
+
+def scope(shot, t):
+    """How much larger than usual a shot's picture is at music time t, and the radius of the lens it is seen through (0:
+    all of it is seen)."""
+    now = next(((t - start) / (stop - start) for start, stop, _ in shot.get("scopes", ()) if start <= t < stop), None)
+    if now is None:
+        return 1.0, 0
+    left = (1 - now) ** 3
+    return 1 + (SCOPE_ZOOM - 1) * left, LENS_OPEN - (LENS_OPEN - LENS) * left
 
 
 # What hide_feed() covers: left and right, softened over this many pixels outside them, and the top.
@@ -611,7 +664,14 @@ def render_shot(shot, preset, first, last, out, vertical, before=None):
         """The second of a clip that frame k shows."""
         at = float(np.clip(remap(shot, preset, np.array([(first + k) / OUT_FPS]))[0], 0, shot["length"]))
         return min(at, stop or at)
-    clean = lambda image, shot, *when: hide_feed(image, feed_bottom(shot, moment(shot, *when), vertical)) if shot.get("baked") else image
+
+    def clean(image, shot, k, stop=None):
+        """A clip's picture for frame k, without the killfeed a recording can have in it, and coming out of the scope after
+        a kill through one."""
+        if shot.get("baked"):
+            image = hide_feed(image, feed_bottom(shot, moment(shot, k, stop), vertical))
+        now, then = (scope(shot, (first + k + ahead) / OUT_FPS) for ahead in (0, 1))
+        return put_back(moves.through_scope(full_colour(image), now, then)) if now[1] else image
     try:
         for k, image in enumerate(source_frames(shot, preset, first, last)):
             image = clean(image, shot, k)

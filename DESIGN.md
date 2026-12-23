@@ -158,7 +158,7 @@ setting of the finished video goes into the preset, never beside it.
   opens a field under it to paste one into; a code that cannot be read says so in Error, and one that can becomes one of
   the person's own.
 - **The preset editor** (`PresetEditor`) shows every setting in groups with a kicker legend and a rule: Time (speed), On
-  the kill (zoom, shake, white flash, gunshots), Transitions (from your clips, how often each of them, the ordinary ones
+  the kill (zoom, shake, white flash, scope, gunshots), Transitions (from your clips, how often each of them, the ordinary ones
   between them, into the drop), Start and end (intro, outro), Gun cam (on the drop), Colour (brightness, contrast, saturation, cool and warm, faded
   blacks), Light (glow, shine, dark corners), Detail (clarity, sharpening, motion blur), Vertical videos
   (killfeed). One row each, 116px for the label: a native range with its value in mono on the right, a native
@@ -166,7 +166,7 @@ setting of the finished video goes into the preset, never beside it.
   rules most of them out), or a pair of radios.
   Values read as people read them: "9%", "Off", "+8%", "14 px". Changes save as they are made; the name is a serif input
   with an accent underline.
-- **In the setup window its example** (`PresetExample`) is of the setting being changed, or the option of it ("moves:scope"), with a one-line
+- **In the setup window its example** (`PresetExample`) is of the setting being changed, or the option of it ("moves:portal"), with a one-line
   caption: "Zoom: 6%, in My preset." For zoom, white flash, Colour, Light, clarity and sharpening, and before a setting is picked, it is one
   still picture with the whole preset drawn on it as it is set (`PresetStill`), as an export has it; everything else has
   an example loop of its own.
@@ -197,14 +197,14 @@ Preset, Speed, Effects, Transitions, Gun cam, Game, Clips, Finish. There is no s
   Gun cam, which change that preset. One of MontCS's own stays as it is: the first change makes it a preset of the
   person's own, "My preset", and Finish says so and where to name it. "Next: Speed" goes on, Back goes
   back, and the header goes to any step reached before. Finish says the choices as one sentence ("They use Velocity at
-  Snap speed, with nine of twelve effects, all seven transitions made from your clips, and the gun cam on the drop. MontCS
+  Snap speed, with ten of thirteen effects, all six transitions made from your clips, and the gun cam on the drop. MontCS
   records every kind of clip, one of them headshots only, in max graphics with soft depth of field."), each word a way back to its step, then the Formats (Vertical,
   Landscape), which Settings has too, as checkboxes, at least one picked, and has **Open MontCS**.
 - **Effects** shows every effect at once, also those the preset does not have (their picture dimmed, not its tags).
   Ticked, one comes on as it was, as strong as in Velocity, or at half strength. Each is a before and an after in one loop, on cards at least 280px wide, so that
   both fit on the screen at once, with a line under the name saying what to look for. At full speed and under the others most effects cannot be seen, so each is
   shown by itself and in the way that brings it out, never stronger than in Velocity (or at half strength where Velocity has none): zoom, shake and flash on a still, 5
-  to 8 times slower, with fixed lines to see the movement against; motion blur frame by frame; gunshots drawn as their
+  to 8 times slower, with fixed lines to see the movement against; the scope 3 times slower; motion blur frame by frame; gunshots drawn as their
   sound. Before is above after, but for colour, glow, shine, clarity and sharpening, where a line sweeps over one picture.
   **Transitions** shows every transition at once. One that is unticked dims its example. **Gun cam** shows only gun cam
   footage, and only first person once "First person only" is picked.

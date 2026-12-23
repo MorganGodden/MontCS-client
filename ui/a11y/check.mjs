@@ -137,7 +137,7 @@ try {
   await settings.getByLabel('Speed').selectOption('none')
   await settings.getByText('With no speed changes, only Map flight can be used.').waitFor({ timeout: 3000 })
   await step('the presets: no speed changes', () => settings.getByRole('button', { name: 'Map flight' }).scrollIntoViewIfNeeded())
-  await step('the presets: the killfeed on vertical', () => settings.getByRole('radio', { name: 'Off', exact: true }).check())
+  await step('the presets: the killfeed on vertical', () => settings.getByRole('radiogroup', { name: 'Killfeed' }).getByRole('radio', { name: 'Off', exact: true }).check())
   const name = page.getByLabel('Name of this preset')
   await step('the presets: a name MontCS keeps', async () => { await name.fill('velocity'); await name.press('Enter') })
   await name.fill('')  // what is typed stays as typed, also while it cannot be kept
@@ -269,7 +269,7 @@ try {
   if (JSON.stringify(sent.postDataJSON()) !== JSON.stringify({ '2k': 'headshots', '3k': 'off', '4k': 'off', '5k': 'off', smoke: 'off', wallbang: 'off' })) { failed++; console.log('✗ the clips picked are not the ones sent') }
   // the steps changed Velocity, so it was kept as a preset of one's own, with all of it, and as the default
   const { looks, default: first } = put.postDataJSON(), made = looks[first]
-  if (made?.name !== 'My preset' || made.speed !== 'rush' || made.glow !== 0.5 || made.moves.includes('burn') || !made.moves.includes('scope') || made.zoom !== 0.09) { failed++; console.log('✗ the preset made in the setup window is not the one kept', made) }
+  if (made?.name !== 'My preset' || made.speed !== 'rush' || made.glow !== 0.5 || made.moves.includes('burn') || !made.moves.includes('portal') || made.scope !== true || made.zoom !== 0.09) { failed++; console.log('✗ the preset made in the setup window is not the one kept', made) }
   await page.waitForFunction(() => localStorage.getItem('formats') === '["landscape"]', null, { timeout: 3000 })
   // what it kept beside the presets before they had everything goes into them
   await open('ready')
