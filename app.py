@@ -42,6 +42,7 @@ import edit  # noqa: E402
 import flight  # noqa: E402
 import game  # noqa: E402
 import guncam  # noqa: E402
+import killfeed  # noqa: E402
 import moves  # noqa: E402
 import remote  # noqa: E402
 
@@ -106,7 +107,7 @@ def worker():
             item = work.get(timeout=2)
         except queue.Empty:
             # A recording cut short by a crash is cleaned up here, as soon as CS2 is closed.
-            settings_ok = settings_ok or csdm.restore_settings()
+            settings_ok = settings_ok or csdm.restore_settings() and not csdm.HIDDEN.exists()  # that waits for Steam
             if todo := [c for c in library() if needs_preview(c)]:
                 submit("preview", "Preparing the preview", lambda progress: prepare_previews(todo, progress))
             continue
@@ -205,9 +206,14 @@ def recordings(clip):
 
 
 def outdated(clip):
-    """The camera angles of a clip's recordings that were made with other game settings than the person wants now."""
-    wanted = csdm.game_settings()
-    return [angle for angle, path in recordings(clip).items() if game.outdated(csdm.recorded_with(path), wanted, angle)]
+    """The camera angles of a clip's recordings that would look better made again."""
+    return [angle for angle, path in recordings(clip).items() if older(path, angle)]
+
+
+def older(path, angle):
+    """Whether a recording was made with other game settings than the person wants now, or has CS2's own killfeed in it,
+    which has to be hidden behind mirrored scenery where edit.py draws another."""
+    return csdm.baked(path) or game.outdated(csdm.recorded_with(path), csdm.game_settings(), angle)
 
 
 def fresh(made, *sources):
@@ -299,7 +305,7 @@ def choose(body):
         raise ValueError("Unknown transition")
     cams = body.get("cams") or {}
     if not isinstance(cams, dict) or not all(isinstance(c, dict) and c.get("shape") in edit.SHAPES and
-                                             (c["shape"] == "pov" or c.get("angle") in guncam.ANGLES) for c in cams.values()):
+                                             (c["shape"] == "pov" or c.get("angle") in guncam.PICKS) for c in cams.values()):
         raise ValueError("Unknown camera")
     emphasis = body.get("emphasis") or {}  # by clip id; only the rendering reads it, so the server does not get it
     if not isinstance(emphasis, dict) or not all(isinstance(on, bool) for on in emphasis.values()):
@@ -310,7 +316,7 @@ def choose(body):
         "choice": {"song": song, "style": style, "timing": None, "off": off, "drop": drop, "order": body.get("order"),
                    "cuts": cuts, "cams": cams, **({"seconds": seconds} if seconds else {}), **({"look": look} if look else {})},
         "clips": [{k: c[k] for k in PLAN_FIELDS} for c in usable],
-        "songs": [{"id": s, "uses": all_songs[s]["uses"], "music": {k: read_beats(find_song(s))[k] for k in ("beats", "bars", "drop")}}
+        "songs": [{"id": s, "uses": all_songs[s]["uses"], "music": {k: read_beats(find_song(s))[k] for k in ("beats", "bars", "drop", "peaks", "duration")}}
                   for s in ([song] if song else all_songs)]})
     best["usable"] = {c["id"]: c for c in usable}
     best["minimum"] = seconds or edit.MIN_SECONDS
@@ -319,8 +325,19 @@ def choose(body):
     best["clips"] = [{**best["usable"][s["parent"] or s["id"]], "camera": s["camera"], "parent": s["parent"]}
                      for s in best["line"]["shots"]] if best["line"] else []
     for shot, clip in zip(best["line"]["shots"] if best["line"] else [], best["clips"]):
-        shot["emphasis"] = emphasised(clip, emphasis)
-        shot["feed"] = csdm.feed(clip) if shot["emphasis"] else []  # what the big kill messages replace
+        shot["hits"] = edit.hits(shot["source"], [csdm.seconds(clip, t) for t in clip["headshots"]])
+        shot["emphasis"] = not shot.get("part") and emphasised(clip, emphasis)
+        # the flight into the player's head is a frozen moment, before any kill
+        angle = shot["camera"] and shot["camera"]["angle"]
+        try:
+            shot["feed"] = [] if angle == "fly" else killfeed.prepare(clip, csdm.steam_id(), PREVIEW / clip["id"])
+        except RuntimeError as error:
+            raise ValueError(str(error)) from error
+        shot["feed_art"], shot["baked"] = str(PREVIEW / clip["id"]), any(csdm.baked(p) for p in (filmed(clip) if angle else [clip["clip"]]))
+        if shot.get("part") and shot["camera"]:  # its recording starts later than the clip the server planned with
+            later = (guncam.film(clip, shot["camera"]["angle"])[0] - clip["start"]) / csdm.TICK
+            shot.update(source=[t - later for t in shot["source"]], length=shot["length"] - later,
+                        feed=[{**r, "from": r["from"] - later, "to": r["to"] - later} for r in shot["feed"]])
     best["problem"] = problem(body, best, usable, all_songs)
     return best
 
@@ -336,7 +353,7 @@ def problem(body, best, usable, all_songs):
         return "You have no unused clips of the kinds you capture."
     if not best["line"]:
         return "The song is too short around the drop. Move the drop or pick another song."
-    if len(best["clips"]) < len(usable):
+    if len({c["id"] for c in best["clips"]}) < len(usable):
         return f"This song has no room for a {length_words(want)} video around the drop. Move the drop or pick another song."
     text = f"You are {ceil(want - seconds)} seconds of clips short of a {length_words(want)} video."
     if body.get("song") or body.get("style") or body.get("look"):
@@ -557,7 +574,7 @@ def clip_details(clip_id):
         for shape, path in (("whole" if angle else "pov", filmed), ("switch", filmed.with_name(f"{filmed.stem}_switch.mp4"))):
             if path.exists():
                 made = csdm.recorded_with(filmed)
-                found.append({"shape": shape, "angle": angle, "game": made, "outdated": game.outdated(made, csdm.game_settings(), angle), **file_facts(path)})
+                found.append({"shape": shape, "angle": angle, "game": made, "outdated": older(filmed, angle), **file_facts(path)})
     name = DEMOS / f"{clip['demo']}.name"
     return jsonify(demo=name.read_text() if name.exists() else None, start=clip["start"], end=clip["end"], tick=csdm.TICK,
                    kills=[csdm.seconds(clip, t) for t in clip["kills"]], recordings=found,
@@ -599,8 +616,8 @@ def show_draft():
     seconds = sum(c["end"] - c["start"] for c in missing) / csdm.TICK
     # video: the small copies to play, none until they are made. failed: why they never will be
     shots = [{k: s[k] for k in ("id", "times", "source", "length", "drop", "transition", "camera", "parent")}
-             | {"curve": edit.curve(s, best["preset"]), "steps": s.get("steps"), "radar": s.get("radar"), "hold": s.get("hold", 0),
-                "emphasis": s["emphasis"], "feed": s["feed"], "unrecorded": bool(to_record([c])), "failed": why_broken(c), "outdated": looks_old(c),
+             | {"part": s.get("part"), "black": s.get("black"), "curve": edit.curve(s, best["preset"]), "steps": s.get("steps"), "radar": s.get("radar"), "hold": s.get("hold", 0),
+                "emphasis": s["emphasis"], "feed": s["feed"], "baked": s["baked"], "feedArt": f"/files/preview/{c['id']}-feed.png", "hits": s["hits"], "unrecorded": bool(to_record([c])), "failed": why_broken(c), "outdated": looks_old(c),
                 "video": stem if not why_broken(c) and not (c["camera"] and unprepared([c]))
                          and fresh(PREVIEW / f"{(stem := footage(c)[1])}.mp4", footage(c)[0]) else None}
              for s, c in zip(best["line"]["shots"], best["clips"])] if best["line"] else []
@@ -815,7 +832,8 @@ def prepare_previews(clips, progress):
 
 def filmed(clip):
     """The recordings CS2 made that a clip with a free camera is put together from."""
-    return clip["clip"], clip_file({**clip, "cam": clip["camera"]["angle"]})
+    camera = clip_file({**clip, "cam": clip["camera"]["angle"]})
+    return (clip["clip"], camera) if clip["camera"]["shape"] == "switch" else (camera,)
 
 
 def unprepared(clips):
@@ -900,7 +918,7 @@ def record_again():
     asked = set(request.get_json()["ids"])
     clips = [c for c in library() if c["id"] in asked and outdated(c)]
     if not clips:
-        raise ValueError("These clips already have your game settings")
+        raise ValueError("These recordings are already as you want them")
     if csdm.cs2_running():
         raise ValueError("CS2 is running. Close it first, this would force-close your game.")
 
@@ -952,7 +970,7 @@ def export():
         name = f"{datetime.now():%Y-%m-%d %H.%M.%S} {best['style'] or look_name(body)}"
         with tempfile.TemporaryDirectory(dir=DATA) as tmp:
             made = edit.render(line, find_song(best["song"]), best["preset"], formats, Path(tmp), Path(tmp) / name, progress)
-            note = {"clips": [c["id"] for c in best["clips"]], "song": best["song"], "style": best["style"],
+            note = {"clips": list(dict.fromkeys(c["id"] for c in best["clips"])), "song": best["song"], "style": best["style"],
                     "seconds": line["seconds"], **({} if best["style"] else {"look": look_name(body)}), "made": recipe(best, body)}
             (OUT / f"{name}.json").write_text(json.dumps(note))
             for video in made:
@@ -969,10 +987,11 @@ def recipe(best, body):
         "timing": best["preset"]["timing"], "minimum": best["minimum"],
         "song": {"name": (MUSIC / f"{song.stem}.name").read_text(), "start": start, "end": line["end"], "bpm": read_beats(song)["bpm"],
                  "drop": next((s["times"][1] for s in line["shots"] if s["drop"]), None)},  # its clip's first kill is on it
-        "shots": [{"id": c["id"], "replay": bool(s["parent"]), "at": max(s["times"][0] - start, 0), "seconds": s["times"][-1] - s["times"][0],
+        "shots": [{"id": c["id"], "replay": bool(s["parent"]) and not s.get("part"), "part": s.get("part"), "at": max(s["times"][0] - start, 0), "seconds": s["times"][-1] - s["times"][0],
                    "source": [s["source"][0], s["source"][-1]], "transition": edit.kind_of(s["transition"]) if s["transition"] else None,
                    "camera": s["camera"], "drop": s["drop"], "emphasis": s["emphasis"], "kills": len(c["kills"]),
-                   **{k: c[k] for k in ("demo", "map", "date", "round", "weapons", "tags")}} for s, c in zip(line["shots"], best["clips"])]}
+                   **{k: c[k] for k in ("demo", "map", "date", "round", "weapons", "tags")}} for s, c in zip(line["shots"], best["clips"])
+                  if not (s.get("part") and not s["camera"])]}  # the montage is in the look, not a line for each kill
 
 
 def look_name(body):

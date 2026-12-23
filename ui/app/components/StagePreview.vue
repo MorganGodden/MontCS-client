@@ -43,7 +43,8 @@ const card = computed(() => {
 const caption = computed(() => {
   const d = draft.value, c = d?.shots.length && clip(d.shots[at.value].id)
   if (!c) return null
-  return { fig: `${at.value + 1}/${d.shots.length}`, text: `${killsInWords(c)} with the ${c.weapons.join(' and the ')}, ${mapName(c.map)}, round ${c.round}` }
+  const s = d.shots[at.value], clips = d.shots.filter((x: any) => !x.part)
+  return { fig: s.part?.toUpperCase() ?? `FIG. ${clips.indexOf(s) + 1}/${clips.length}`, text: `${killsInWords(c)} with the ${c.weapons.join(' and the ')}, ${mapName(c.map)}, round ${c.round}` }
 })
 const zones = computed(() => SAFE_ZONES.find(z => z.id === safeZones.value)?.zones ?? null)
 const fullScreen = () => (shows('vertical') ? tall : wide).value?.enter()
@@ -75,7 +76,7 @@ const firstRun = computed(() => !draft.value?.shots.length && ['song', 'matches'
       <div class="mt-3 flex h-12 shrink-0 items-center gap-3.5">
         <p class="m-0 flex min-w-0 items-baseline gap-3 overflow-hidden whitespace-nowrap">
           <template v-if="caption">
-            <span class="font-mono text-[11px] tracking-[.12em] text-muted">FIG. {{ caption.fig }}</span>
+            <span class="font-mono text-[11px] tracking-[.12em] text-muted">{{ caption.fig }}</span>
             <span class="truncate font-serif text-lg text-highlighted italic">{{ caption.text }}</span>
           </template>
         </p>

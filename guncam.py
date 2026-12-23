@@ -17,6 +17,7 @@ FPS = 128  # free cameras are recorded at two frames per tick, so the frame kept
 #   smooth: ticks of blur on the player's angles, so mouse shake does not shake the camera
 #   toward, tilt: degrees an aiming camera turns left and down from the player's view, to put the gun in the picture
 #   fov: the camera's field of view in degrees; narrower makes the gun bigger without going closer and into it
+#   fixed: 0 or -1: the camera keeps to the way the player faced at the start or the end, so it glides however they look around
 #   lead: ticks ahead of the demo the camera is put (measured: 0 keeps it on the player; 2 to 6 trail behind)
 ANGLES = {
     # behind and just above the gun, so that both the gun and what it is aimed at are in the middle 608 columns, all the
@@ -25,8 +26,21 @@ ANGLES = {
     "rifle": {"ahead": -7, "right": 9, "up": 5, "aim": True, "smooth": 1.5, "toward": 6, "tilt": 16, "fov": 70},
     "face": {"ahead": 55, "right": 10, "up": 2, "aim": False, "smooth": 8},
     "orbit": {"ahead": 0, "right": 85, "up": 12, "aim": False, "smooth": 8, "turn": 40},
+    # an intro's and outro's, which a preset asks for (bookends() in the server's edit.py)
+    "slow": {},  # comes after the player on the way they walked: trail()
+    "away": {"ahead": 80, "right": 60, "up": 4, "aim": False, "smooth": 8, "turn": 8, "fixed": -1},
+    "victim": {"ahead": 140, "right": 75, "up": 12, "aim": False, "smooth": 8, "turn": 8, "fixed": 0},  # follows the last victim
+    "fly": {},  # does not follow anyone: fly()
 }
-NAMES = {"rifle": "Behind the gun", "face": "Facing the player", "orbit": "Circling"}
+NAMES = {"rifle": "Behind the gun", "face": "Facing the player", "orbit": "Circling", "slow": "Slow, for an intro", "away": "Slow, for an outro",
+         "victim": "On the victim", "fly": "Frozen in time"}
+PICKS = ("rifle", "face", "orbit")  # what a clip can be filmed from
+# Time cannot be stopped while CS2 records (demo_timescale does nothing), but with cl_demo_freecam 1 the camera glides on every
+# frame, not once a tick. So a moment is recorded at a very high frame rate, and played at the normal one it hardly moves.
+# CS2 always flies that camera at the same pace (freecamera_* and sv_spec* do nothing), so the way decides how many ticks a
+# shot takes, and those the frame rate that makes FLY_FRAMES pictures of it: 4 seconds at 120, FROZEN in the server's edit.py.
+FLY_FRAMES, FLY_NEAR, FLY_FAR = 480, 150, 450
+FLY_GO, FLY_CUT, FLY_MOST = 3, 8, 45  # ticks: when it sets off, when it is well on its way and the shot starts, the longest shot
 
 
 def _blur(values, sigma):
@@ -60,6 +74,8 @@ def track(states, start, end, angle, tick_rate=64):
         return []
     ticks, x, y, z, yaw, pitch = map(np.array, zip(*rows))
     yaw = _blur(np.unwrap(np.radians(yaw)), a["smooth"])
+    if "fixed" in a:
+        yaw = np.full_like(yaw, yaw[a["fixed"]])
     pitch = np.radians(_blur(pitch, a["smooth"])) if a["aim"] else np.zeros_like(yaw)
     eyes = np.stack([x, y, _blur(z, 4)], 1)  # crouching moves the eyes over a few ticks, not in one
     ahead = np.stack([np.cos(yaw) * np.cos(pitch), np.sin(yaw) * np.cos(pitch), -np.sin(pitch)], 1)
@@ -83,6 +99,95 @@ def actions(path, angle):
     found = [{"cmd": "cl_demo_freecam 0", "tick": path[0][0]}, {"cmd": f"fov_cs_debug {fov}", "tick": path[0][0]}]
     return (found + [{"cmd": f"spec_goto {x} {y} {z} {p} {w}", "tick": t} for t, x, y, z, p, w in path]
             + [{"cmd": "fov_cs_debug 0", "tick": path[-1][0]}])
+
+
+TRAIL, BEFORE = 110, 128  # units the camera stays behind the player, and ticks before the shot their way is read from
+
+
+def trail(states, start, end):
+    """track() for a camera that follows the player along the way they walked, so it is only where they fitted through.
+    states: {tick: positions row} of the player, from BEFORE ticks before start."""
+    ticks, last = [], None
+    for t in range(max(start - BEFORE, 1), end + 1):
+        s = states.get(t)
+        last = s if s and s["is alive"] else last
+        if last:
+            ticks.append((t, last))
+    if not ticks or ticks[-1][0] < start:
+        return []
+    feet = np.array([[s[k] for k in "xyz"] for _, s in ticks], float)
+    jumps = np.flatnonzero(np.linalg.norm(np.diff(feet, axis=0), axis=1) > 60)  # a new round puts them elsewhere
+    if len(jumps):
+        ticks, feet = ticks[jumps[-1] + 1:], feet[jumps[-1] + 1:]
+    # who hardly moved is seen from behind instead: a way that leads up to them, which can go through a wall
+    yaw = np.radians(ticks[0][1]["yaw"])
+    lead = feet[0] - np.outer(np.arange(TRAIL + 40, 0, -2), [np.cos(yaw), np.sin(yaw), 0])
+    way, camera = np.concatenate([lead, feet]), []
+    for n, here in enumerate(feet):
+        far = np.linalg.norm(way[:len(lead) + n + 1] - here, axis=1) >= TRAIL
+        camera.append(way[np.flatnonzero(far)[-1]] if far.any() else way[0])
+    camera = np.stack([_blur(v, 6) for v in np.array(camera).T], 1) + [0, 0, EYES + 6]
+    p, w = _look(camera, np.stack([_blur(v, 4) for v in feet.T], 1) + [0, 0, EYES - 12])
+    return [(t, *(round(float(v), 2) for v in (*c, pp, ww))) for (t, _), c, pp, ww in zip(ticks, camera, p, w) if t >= start]
+
+
+def film(clip, angle):
+    """The ticks of a clip an intro's or outro's camera records: only what bookends() on the server can use of it."""
+    if angle == "slow":  # it ends on the first kill, and the transition out of it plays a little past that
+        return clip["start"], min(clip["kills"][0] + 32, clip["end"])
+    if angle in ("away", "victim"):
+        return max(clip["start"], clip["end"] - 6 * 64), clip["end"]
+    return clip["start"], clip["end"]
+
+
+def flown(ticks):
+    """How far CS2's free camera gets this long after +forward. Measured against stills at known distances, within a unit."""
+    seconds = ticks / 64
+    return 1120 * (seconds - (1 - np.exp(-5.4 * seconds)) / 5.4)
+
+
+def fly_fps(film):
+    """The frame rate a fly() shot is recorded at. Its last tick only makes sure that no picture is missing."""
+    return int(np.ceil(FLY_FRAMES * 64 / (film["end"] - film["start"] - FLY_CUT - 1)))
+
+
+def fly(states, start, end):
+    """(first tick, last tick, console actions) of the frozen moment between two ticks: the camera flies into the player's head along
+    the line they just walked, which has no walls in it. states: {tick: positions row} of the player."""
+    at = {t: np.array([s[k] for k in "xyz"]) for t, s in states.items() if s["is alive"]}
+    best = None
+    for t in range(start + FLY_MOST, end + 1, 4):  # t: when it gets there. Time is not quite frozen: they still walk on until then
+        if t not in at:
+            continue
+        for back in range(t - 4, start - 1, -4):
+            if back not in at:
+                break
+            way = np.array([at[u] for u in range(back, t + 1, 4) if u in at]) - at[t]
+            length = np.linalg.norm(way[0])
+            if length > FLY_FAR or length > 1 and np.linalg.norm(np.cross(way, way[0] / length), axis=1).max() > 24:
+                break
+            if not best or length > best[0]:
+                best = length, t, at[back]
+    if not best:
+        return None
+    length, there, camera = best
+    state = states[there]
+    if length < FLY_NEAR:  # they hardly moved: from behind them, and like the other cameras it does not know the walls then
+        yaw = np.radians(state["yaw"])
+        camera = at[there] - 200 * np.array([np.cos(yaw), np.sin(yaw), 0])
+    camera, head = camera + [0, 0, 66], at[there] + [0, 0, EYES - DUCK * bool(state["is ducking"])]
+    (p,), (w,) = _look(camera[None], head[None])
+    way = np.linalg.norm(head - camera)
+    ticks = next(n for n in range(FLY_MOST) if flown(n + 1) > way)  # and as much closer as makes that exact
+    camera = head - (head - camera) / way * flown(ticks)
+    tick = there - ticks - FLY_GO
+    goto = "spec_goto " + " ".join(f"{v:.2f}" for v in (*camera, p, w))
+    # placed first: with cl_demo_freecam 1, CS2 ignores spec_goto. Well before, so its light has settled when the shot starts
+    before = max(tick - 60, 1)
+    return tick, there + 1, [{"cmd": c, "tick": t} for t, c in [
+        (before, "cl_demo_freecam 0"), (before, "fov_cs_debug 0"), *((t, goto) for t in range(before, tick + 1)),
+        (tick + 1, "cl_demo_freecam 1"),
+        (tick + FLY_GO, "+forward"), (there, "-forward"), (there, "cl_demo_freecam 0")]]
 
 
 def merge(sequences, extra):
@@ -141,6 +246,18 @@ def steady(path, fps=FPS, tick_rate=64, out_fps=120, size=None):
     if reader.wait() or writer.wait():
         out.unlink(missing_ok=True)
         raise RuntimeError(f"Could not steady {path.name}")
+    out.replace(path)
+
+
+def slow_down(path, film, out_fps=120):
+    """Play every frame of a fly() recording at the normal rate, from when the camera is well on its way: under half a second becomes 4."""
+    import subprocess
+
+    import edit  # here, not at the top: csdm.py inject imports this module before CS2 starts
+    from csdm import FFMPEG
+    first, out = FLY_CUT * fly_fps(film) // 64, path.with_suffix(".slow.mp4")
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(path), "-vf", f"trim=start_frame={first}:end_frame={first + FLY_FRAMES},settb=1/{out_fps},setpts=N", "-r", str(out_fps), *edit.ENCODE,
+                    "-preset", "p4", "-cq", "17", "-c:a", "copy", str(out)], check=True)
     out.replace(path)
 
 

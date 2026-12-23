@@ -22,7 +22,7 @@ BODY, EYES, DUCK = 72, 64, 18  # game units: player height, eye height, how much
 LENS = 432  # radius of the scope picture
 SPREAD = 32  # the outline picture runs from black to white over this many pixels
 
-VERSION = 5  # of what study() and edit.make_preview() write: raise it when that changes, and every clip is prepared again
+VERSION = 6  # of what study() and edit.make_preview() write: raise it when that changes, and every clip is prepared again
 MOVES = {"scope": "Through the scope", "portal": "Victim portal", "dive": "Target dive", "radar": "Map flight",
          "flick": "Flick-through", "gun": "Gun stays", "burn": "Muzzle burn"}
 DIVE_IN = 0.7  # seconds before the first kill at which a dive comes out of the victim

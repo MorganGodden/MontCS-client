@@ -56,19 +56,20 @@ export function useNextStep() {
         detail: `To finish it, CS2 opens, plays back ${d.missing === 1 ? 'one clip' : `${d.missing} clips`} and closes again. It takes ${minutes(d.record_seconds)}. Close CS2 first and leave its window alone.`,
         go: { label: 'Record clips', run: () => start(false) } }
     }
-    const broken = d.shots.flatMap((x: any, i: number) => x.failed ? [`Clip ${i + 1}: ${x.failed}`] : [])
+    const clips = d.shots.filter((x: any) => !x.part)
+    const broken = d.shots.flatMap((x: any) => x.failed ? [`${x.part ? `The ${x.part}` : `Clip ${clips.indexOf(x) + 1}`}: ${x.failed}`] : [])
     if (broken.length) {
       return { ...n, kind: 'failed', kicker: `${plural(broken.length, 'clip')} cannot be shown`, sentence: true, warn: true,
         detail: `${broken.join(' ')} Click a clip below to film it another way or remove it, or try again with CS2 closed.`, go: { label: 'Try again', run: () => start(false) } }
     }
     if (!d.shots.every((x: any) => x.video && clip(x.id)?.ready)) return { ...n, kind: 'preparing', kicker: 'Preparing the preview', busy: true, sentence: true, detail: 'It plays here in a moment.' }
-    const again = d.shots.filter((x: any) => clip(x.id).reused).length, all = again === d.shots.length
+    const again = clips.filter((x: any) => clip(x.id).reused).length, all = again === clips.length
     const spare = s.clips.filter((c: any) => c.captured && !c.recorded && !c.used && !c.failed), took = 30 * new Set(spare.map((c: any) => c.demo)).size + 6 * spare.reduce((t: number, c: any) => t + c.seconds, 0)
     return { ...n, kind: 'ready', kicker: `Ready to export · ${clock(d.seconds)}`, ready: true, sentence: true,
       more: spare.length ? { label: `Record ${plural(spare.length, 'more clip')}`, run: () => start(false, 'all') } : { label: 'Check for new matches', run: () => start(true, 'new') },
       detail: all ? 'All of these clips are already in finished videos, but none of those are published. Try another song or preset, or get new matches from the library.'
         : 'It is ready. Play it through, then export it at the top. Change any underlined word, or click a clip below to change just that clip.'
-          + (again ? ` ${again} of the ${d.shots.length} clips are also in finished videos you haven't published.` : '')
+          + (again ? ` ${again} of the ${clips.length} clips are also in finished videos you haven't published.` : '')
           + (spare.length ? ` ${spare.length === 1 ? 'One more clip is' : `${spare.length} more clips are`} not recorded yet: ${minutes(took)} in CS2, for this video or the next.` : '') }
   })
   return next

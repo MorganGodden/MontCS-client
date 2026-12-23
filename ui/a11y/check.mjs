@@ -175,7 +175,7 @@ try {
   await about(page).getByRole('button', { name: 'Change the clips to capture' }).waitFor({ timeout: 3000 })
   await step('the library: the published clips', () => group('Published'))
   await group('Usable clips')
-  await step('the library: a clip recorded with other game settings', () => page.getByRole('button', { name: /Other game settings/ }).first().click())
+  await step('the library: a clip recorded with other game settings', () => page.getByRole('button', { name: /Older recording/ }).first().click())
   page.once('dialog', d => d.accept())
   const [again] = await Promise.all([page.waitForRequest(/\/again/), about(page).getByRole('button', { name: 'Record it again' }).click()])
   if (JSON.stringify(again.postDataJSON()) !== '{"ids":["c1"]}') { failed++; console.log('✗ the library does not record the clip picked again') }
@@ -208,6 +208,9 @@ try {
   })
   await open('unrecorded'); await check('clips that are not recorded yet')
   await step('a clip whose gun cam is not recorded yet', () => page.locator('[role=option]').first().click())
+  await open('bookends'); await check('an intro and an outro')
+  await step('the sentence of the intro', () => page.locator('[role=option]').first().click())
+  await step('the sentence of the outro', () => page.locator('[role=option]').last().click())
   await open('failed'); await check('a clip that cannot be shown')
   await step('the sentence of a clip that cannot be shown', () => page.locator('[role=option]').first().click())
   await open('ready', 'main', { width: 720, height: 560 }); await check('ready, in the smallest window')

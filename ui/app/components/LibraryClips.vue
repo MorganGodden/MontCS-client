@@ -17,7 +17,7 @@ const { shown, tools } = useShelfList('clips', () => state.value.clips.filter((c
   { id: 'kills', label: 'Kills', all: 'Any kills', of: c => plural(c.kills, 'kill') },
   // "2x headshot" and "1v3 clutch" are a headshot and a clutch
   { id: 'kind', label: 'Kind', all: 'All kinds', of: c => c.tags.map((t: string) => t.replace(/^\d+(x|v\d+) /, '').replace(/^./, x => x.toUpperCase())) },
-  { id: 'recorded', label: 'Recording', all: 'Recorded or not', of: c => c.outdated ? ['Recorded', 'Other game settings'] : c.recorded ? 'Recorded' : none(c) },
+  { id: 'recorded', label: 'Recording', all: 'Recorded or not', of: c => c.outdated ? ['Recorded', 'Older recording'] : c.recorded ? 'Recorded' : none(c) },
 ], [
   { label: 'Newest first', by: newest }, { label: 'Oldest first', by: (a, b) => a.date.localeCompare(b.date) || newest(a, b) },
   { label: 'Best rated first', by: (a, b) => b.score - a.score }, { label: 'Most kills first', by: (a, b) => b.kills - a.kills || newest(a, b) },
@@ -113,7 +113,7 @@ const facts = computed<[string, string][]>(() => {
             <span class="mt-2 block text-sm text-highlighted">{{ kills(c) }}, {{ c.weapons.join(', ') }}</span>
             <span class="block text-[13px] text-muted">{{ mapName(c.map) }}, round {{ c.round }}</span>
             <span class="block font-mono text-xs text-dimmed">{{ shortDate(c.date) }} · {{ clock(c.seconds) }}</span>
-            <span v-if="c.outdated" class="block text-[13px] text-warning">Other game settings</span>
+            <span v-if="c.outdated" class="block text-[13px] text-warning">Older recording</span>
           </button>
         </li>
       </ul>
@@ -134,7 +134,7 @@ const facts = computed<[string, string][]>(() => {
         <UButton v-else @click="picking = true">Change the clips to capture</UButton>
       </div>
       <div v-if="picked.outdated" class="mb-5 grid justify-items-start gap-2.5 border-l-2 border-warning ps-3.5">
-        <p class="text-sm text-highlighted">This clip was recorded with other game settings than the ones you have now.</p>
+        <p class="text-sm text-highlighted">This clip was recorded with other game settings than the ones you have now, or while CS2 still drew the killfeed into the picture.</p>
         <UButton :disabled="recordingAgain" @click="recordAgain([picked])">Record it again</UButton>
       </div>
       <LibraryFacts :rows="facts">
@@ -155,7 +155,7 @@ const facts = computed<[string, string][]>(() => {
           <li v-for="r in about?.recordings" :key="r.file">
             <p class="mb-1.5 text-sm text-highlighted">{{ camera(r) }}</p>
             <p v-if="r.shape === 'switch'" class="mb-1.5 text-[13px] text-muted">Put together from the first-person and gun cam recordings.</p>
-            <p v-if="r.outdated" class="mb-1.5 text-[13px] text-warning">Not your game settings of now.</p>
+            <p v-if="r.outdated" class="mb-1.5 text-[13px] text-warning">Not your game settings of now, or with CS2's own killfeed in the picture.</p>
             <LibraryFacts :rows="[...gameFacts(r.game, Boolean(r.angle)), ...fileFacts(r)]" />
           </li>
         </ul>

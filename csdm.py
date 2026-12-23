@@ -179,7 +179,7 @@ def restore_settings():
     if clean != text:
         info.write_bytes(clean)
     _use_headless(False)
-    if HIDDEN.exists():
+    if HIDDEN.exists() and steam_running():  # otherwise once it is: this would open it
         _steam_status("online")
         HIDDEN.unlink()
     modules = subprocess.run(["pactl", "list", "short", "modules"], capture_output=True, text=True).stdout
@@ -189,7 +189,35 @@ def restore_settings():
     return True
 
 
+def steam_running():
+    try:
+        pid = int((Path.home() / ".steam/steam.pid").read_text())
+        return Path(f"/proc/{pid}/comm").read_text() == "steam\n"
+    except (OSError, ValueError):  # never opened, or closed: the file stays
+        return False
+
+
+def open_steam(progress=lambda text, **_: None, wait=120):
+    """Open Steam if it is closed, and wait until it has signed in: CS2 cannot play demos without it."""
+    if steam_running():
+        return
+    progress("Opening Steam", expect=20)
+    log = STEAM / "logs/connection_log.txt"
+    before = log.stat().st_size if log.exists() else 0
+    # in a session of its own: it stays open when MontCS closes
+    subprocess.Popen(["steam", "-silent"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    until = time.monotonic() + wait
+    while time.monotonic() < until:
+        time.sleep(1)
+        said = log.read_bytes() if log.exists() else b""
+        # what it wrote since; Steam starts a new file when this one gets long
+        if steam_running() and b"[Logged On" in said[before if len(said) >= before else 0:]:
+            return
+    raise Blocked("Steam was closed, and did not sign in after MontCS opened it. Sign in to Steam, then record again.")
+
+
 def _steam_status(status):
+    """Only while Steam runs: otherwise this command becomes Steam, and does not return."""
     subprocess.run(["steam", f"steam://friends/status/{status}"], capture_output=True, timeout=60)
 
 
@@ -310,11 +338,6 @@ def seconds(clip, tick):
     return (tick - clip["start"] - LATE) / TICK
 
 
-def feed(clip):
-    """When each killfeed row is in a clip's recording, the player's own and everyone else's: [[from, to]] in seconds."""
-    return [[seconds(clip, tick), seconds(clip, tick) + (OWN_FEED_LASTS if own else FEED_LASTS)] for tick, own in clip["feed"]]
-
-
 def positions(demo, clips):
     """Where everyone is and looks during each of these clips of one demo: [{player: {tick: {...}}}]."""
     numbers = ("x", "y", "z", "yaw", "pitch", "is alive", "is ducking", "is scoping")
@@ -353,7 +376,8 @@ def find_clips(match, me):
             groups[-1].append(k)
         for g in groups:
             count = lambda field: sum(bool(k[field]) for k in g)
-            specials = {"wallbang": (count("penetratedObjects"), 3), "smoke": (count("isThroughSmoke"), 3),
+            # kills through a wall or smoke count against a clip: the victim can hardly be seen
+            specials = {"wallbang": (count("penetratedObjects"), -3), "smoke": (count("isThroughSmoke"), -3),
                         "headshot": (count("isHeadshot"), 1), "no-scope": (count("isNoScope"), 4),
                         "airborne": (count("isKillerAirborne"), 3), "blind": (count("isKillerBlinded"), 3)}
             if len(g) == 1 and not specials["wallbang"][0] and not specials["smoke"][0]:
@@ -368,9 +392,9 @@ def find_clips(match, me):
                 tags.insert(0, f"1v{clutches[rnd]} clutch")
                 score += 6 * clutches[rnd]
             clips.append({"round": rnd, "start": max(1, first - LEAD), "end": end, "kills": [k["tick"] for k in g],
-                          "feed": [[k["tick"], me in (k["killerSteamId"], k["victimSteamId"], k.get("assisterSteamId"))] for k in match["kills"]
-                                   if first - LEAD - TICK < k["tick"] < end],  # measured: CS2 plays from a second before the recording, with an empty killfeed
-                          "victims": [k["victimSteamId"] for k in g],
+                          # the kills the killfeed has; measured: CS2 plays from a second before the recording, with an empty one
+                          "feed": [k for k in sorted(match["kills"], key=lambda k: k["tick"]) if first - LEAD - TICK < k["tick"] < end],
+                          "victims": [k["victimSteamId"] for k in g], "headshots": [k["tick"] for k in g if k["isHeadshot"]],
                           "score": round(score, 1), "tags": tags,
                           "weapons": list(dict.fromkeys(k["weaponName"] for k in g))})
     return clips
@@ -388,7 +412,8 @@ def captured(clip, wanted):
 
 def clip_path(demo, player, shot):
     """Where a shot's recording is kept. shot["cam"] names a guncam.ANGLES camera, otherwise it is first person."""
-    cam = f"_{shot['cam']}" if shot.get("cam") else ""
+    # fly-in: not "fly", which are recordings from before it went into the player's head: those are made again
+    cam = f"_{shot['cam'].replace('fly', 'fly-in')}" if shot.get("cam") else ""
     return DATA / f"clips/{demo}_{player}_{shot['start']}_{shot['end']}{cam}.mp4"
 
 
@@ -406,6 +431,12 @@ def game_settings():
 def recorded_with(path):
     """The game settings a recording was made with, kept beside it. Those from before there were any have none."""
     return known(path.with_suffix(".json"))
+
+
+def baked(path):
+    """Whether a recording has CS2's own killfeed in its picture: those from before edit.py drew it."""
+    kept = path.with_suffix(".json")
+    return not kept.exists() or json.loads(kept.read_text()).get("killfeed", True)
 
 
 def batches(shots, budget_seconds):
@@ -432,25 +463,37 @@ def record(demo, player, shots, progress=lambda text, **_: None, again=False):
     longest = max(s["end"] - s["start"] for s in todo) / TICK
     if budget < longest:
         raise Blocked(f"Not enough free space on the games drive: {longest + 10:.0f} GB needed to record")
+    import guncam
     cams = [s for s in todo if s.get("cam")]
     tracks = {}
     located = todo if game.needs_positions(settings) else cams
     if located:
         progress("Working out the camera moves" if cams else "Working out where everyone is", expect=15)
-    where = {id(s): states for s, states in zip(located, positions(demo, located))} if located else {}
+    where = {id(s): states for s, states in zip(located, positions(demo, [{**s, "start": s["start"] - guncam.BEFORE} if s.get("cam") == "slow" else s for s in located]))} if located else {}
     if cams:
-        import guncam
         for s in cams:
+            who = s["victims"][-1] if s["cam"] == "victim" else player
+            if s["cam"] == "fly":  # a moment before the first kill, kept under the clip's own ticks
+                if found := guncam.fly(where[id(s)].get(player, {}), s["start"], s["kills"][0]):
+                    s["film"] = {"start": found[0], "end": found[1]}
+                tracks[id(s)] = found[2] if found else []
+                continue
+            start, end = guncam.film(s, s["cam"])
+            s["film"] = {"start": start, "end": end}
             # stops a tick early: on the end tick csdm already moves on to the next sequence
-            tracks[id(s)] = guncam.actions(guncam.track(where[id(s)].get(player, {}), s["start"], s["end"] - 1, s["cam"]), s["cam"])
+            path = (guncam.trail(where[id(s)].get(who, {}), start, end - 1) if s["cam"] == "slow"
+                    else guncam.track(where[id(s)].get(who, {}), start, end - 1, s["cam"]))
+            tracks[id(s)] = guncam.actions(path, s["cam"])
         cams = [s for s in cams if tracks[id(s)]]  # without moves CS2 would film something else
     for s in todo:
-        tracks[id(s)] = tracks.get(id(s), []) + game.actions(settings, s, where.get(id(s), {}), player)
+        tracks[id(s)] = tracks.get(id(s), []) + game.actions(settings, {**s, **s.get("film", {})}, where.get(id(s), {}), player)
     # free cameras need another frame rate, so another game launch
     groups = [(g, FPS, (1920, 1080)) for g in batches([s for s in todo if not s.get("cam")], budget)]
     if cams:  # raw frames grow with the picture, so fewer seconds fit on the drive at once
         size = guncam.SIZE
-        groups += [(g, guncam.FPS, size) for g in batches(cams, budget * 1920 * 1080 / size[0] / size[1])]
+        groups += [(g, guncam.FPS, size) for g in batches([s for s in cams if s["cam"] != "fly"], budget * 1920 * 1080 / size[0] / size[1])]
+        groups += [([s], guncam.fly_fps(s["film"]), size) for s in cams if s["cam"] == "fly"]
+    open_steam(progress)
     for group, fps, size in groups:
         # measured in headless gamescope: about 25 s to start and close, then 5 s per recorded second
         # a free camera's recording is rewritten once more afterwards (guncam.steady): about 1.5 s per second
@@ -465,6 +508,7 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
     planned = {n: tracks[id(s)] for n, s in enumerate(shots, 1) if tracks.get(id(s))}
     if not restore_settings():  # also refuses here: csdm force-closes a running game
         raise Blocked("CS2 is running. Close it first, recording would force-close your game.")
+    ticks = [(f["start"], f["end"]) for f in (s.get("film", s) for s in shots)]  # what CS2 plays
     out = DATA / "clips/tmp"
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -482,11 +526,13 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
                                 "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv"},
         # csdm strips # and // from this file, so no player names or original file names in here.
         "sequences": [{
-            "number": n, "startTick": s["start"], "endTick": s["end"], "showOnlyDeathNotices": True,
+            "number": n, "startTick": start,
+            "cfg": "cl_drawhud_force_deathnotices -1",  # no killfeed: edit.py draws it. Not a setting CS2 keeps
+            "endTick": end, "showOnlyDeathNotices": True,
             "deathNoticesDuration": 5, "playersOptions": [], "cameras": [], "showXRay": False, "showAssists": True,
             "playerVoicesEnabled": False, "recordAudio": True,
-            "playerCameras": [] if s.get("cam") else [{"tick": s["start"], "playerSteamId": player, "playerName": "player"}],
-        } for n, s in enumerate(shots, 1)]}
+            "playerCameras": [] if s.get("cam") else [{"tick": start, "playerSteamId": player, "playerName": "player"}],
+        } for n, (s, (start, end)) in enumerate(zip(shots, ticks), 1)]}
     config_file = out / "config.json"
     config_file.write_text(json.dumps(config))
 
@@ -510,16 +556,16 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
         run_csdm("video", "--config-file", str(config_file))
         if planned and CAMERAS.exists():  # inject() removes it once they are in: this is not what was asked for
             raise RuntimeError(f"The camera moves and game settings did not reach CS2. The reason is in {DATA / 'inject.log'}")
-        for n, s in enumerate(shots, 1):
+        for n, (s, (start, end)) in enumerate(zip(shots, ticks), 1):
             # by number: a first-person and a camera recording of the same ticks only differ there
-            found = next(out.glob(f"*/sequence-{n}-tick-{s['start']}-to-{s['end']}.mp4"), None)
+            found = next(out.glob(f"*/sequence-{n}-tick-{start}-to-{end}.mp4"), None)
             if found and s.get("cam"):
                 import guncam
-                guncam.steady(found, size=size)
+                guncam.slow_down(found, s["film"]) if s["cam"] == "fly" else guncam.steady(found, size=size)
             if found:
                 path = clip_path(demo, player, s)
                 found.replace(path)
-                path.with_suffix(".json").write_text(json.dumps(settings))
+                path.with_suffix(".json").write_text(json.dumps({**settings, "killfeed": False}))
     finally:
         recording = False
         CAMERAS.unlink(missing_ok=True)

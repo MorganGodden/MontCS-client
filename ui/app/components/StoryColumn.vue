@@ -4,7 +4,7 @@
 // in the timeline.
 import type { Action, Choice } from '~/utils/choices'
 
-const { state, draft, choice, selected, openWord, openStep, showIn, copying, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, move, leaveOut, setNever, addSpare, start, presetId, setPreset } = useMontage()
+const { state, draft, choice, selected, openWord, openStep, showIn, copying, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, nudge, order, leaveOut, setNever, addSpare, start, presetId, setPreset } = useMontage()
 const presets = usePresets()
 const next = useNextStep()
 const shell = '__TAURI_INTERNALS__' in window
@@ -14,8 +14,10 @@ watch(selected, () => { if (openWord.value && !CLIP_WORDS.includes(openWord.valu
 
 const at = computed(() => draft.value?.shots.findIndex((s: any) => s.id === selected.value) ?? -1)
 const shot = computed(() => at.value >= 0 ? draft.value.shots[at.value] : null)
+// an intro and an outro are not clips of the video: they are not counted, and the preset says what they are
+const clips = computed(() => draft.value?.shots.filter((s: any) => !s.part) ?? [])
 const mode = computed(() => shot.value ? 'clip' : 'video')
-const kicker = computed(() => mode.value === 'clip' ? [`Clip ${at.value + 1} of ${draft.value.shots.length}`, ...clip(shot.value!.id)?.tags ?? []].join(' · ') : next.value.kicker)
+const kicker = computed(() => mode.value === 'clip' ? [shot.value!.part ? cap(shot.value!.part) : `Clip ${clips.value.indexOf(shot.value) + 1} of ${clips.value.length}`, ...(shot.value!.part && !shot.value!.camera ? [] : clip(shot.value!.id)?.tags ?? [])].join(' · ') : next.value.kicker)
 
 // --- Words, written for the sentence: each reads in it whatever is chosen
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
@@ -41,7 +43,7 @@ const videoParts = computed<Part[]>(() => {
   const d = draft.value
   if (!d?.shots.length) return []
   // the preset comes after the clips, so any name reads: "A 1:04 cut of 12 clips in Velocity, set to Night Drive."
-  return [t('A '), w('length', clock(d.seconds), 'the length'), t(' cut of '), w('clips', plural(d.shots.length, 'clip'), 'the clips'),
+  return [t('A '), w('length', clock(d.seconds), 'the length'), t(' cut of '), w('clips', plural(clips.value.length, 'clip'), 'the clips'),
     t(' in '), w('preset', presets.get(presetId())?.name ?? '', 'the preset', ','), t(' set to '), w('song', songTitle(song.value?.name ?? ''), 'the song', '.')]
 })
 
@@ -49,12 +51,13 @@ const videoParts = computed<Part[]>(() => {
 const camera = computed(() => {
   const s = shot.value
   if (!s) return null
-  const id = s.parent ?? s.id, film = draft.value.shots.find((x: any) => x.parent === id) ?? draft.value.shots.find((x: any) => x.id === id)
+  const id = s.parent ?? s.id, film = draft.value.shots.find((x: any) => x.parent === id && !x.part) ?? draft.value.shots.find((x: any) => x.id === id)
   const shape = film?.camera?.shape ?? 'pov', angle = film?.camera?.angle ?? 'rifle'
   return { id, shape, angle, waiting: shape !== 'pov' && Boolean(film?.unrecorded), auto: !choice.cams[id] && shape !== 'pov' }
 })
 const way = computed(() => {
-  if (at.value < 1) return null
+  const before = draft.value?.shots[at.value - 1]
+  if (!before || before.part && !before.camera) return null  // the montage's cuts are its own
   const s = shot.value, key = cut(draft.value.shots[at.value - 1], s)
   return { key, kind: s.kind as string, fits: s.fits as string[], wanted: choice.cuts[key] as string | undefined }
 })
@@ -62,20 +65,24 @@ const big = computed(() => Boolean(shot.value?.emphasis))
 const clipParts = computed<Part[]>(() => {
   const c = camera.value
   if (!c) return []
-  return [...way.value ? [t('It comes in '), w('into', into(way.value.kind), 'the transition in')] : [t('It opens the video')],
+  const enters = way.value ? [t('It comes in '), w('into', into(way.value.kind), 'the transition in')] : [t(at.value ? 'It comes in after the intro' : 'It opens the video')]
+  if (shot.value.part) return [...enters, t(`. The preset has this ${shot.value.part}.`)]
+  return [...enters,
     t(', filmed '), w('camera', filmed(c.shape), 'how it is filmed'), ...c.shape !== 'pov' ? [t(', '), w('angle', from(c.angle), 'where the camera is')] : [],
     t(', with big kill messages '), w('big', big.value ? 'on' : 'off', 'big kill messages'), t('.')]
 })
 const title = computed(() => {
   const s = shot.value, c = s && clip(s.id)
-  return c ? `${s.parent ? 'The replay: ' : ''}${headline(c)}` : ''
+  if (s?.part && !s.camera) return `The intro: ${plural(draft.value.shots.filter((x: any) => x.part && !x.camera).length, 'kill')} in a rapid cut, then black.`
+  return c ? `${s.part ? `The ${s.part}: ` : s.parent ? 'The replay: ' : ''}${headline(c)}` : ''
 })
 const aside = computed(() => {
-  const s = shot.value, c = s && clip(s.id), cam = camera.value
+  const s = shot.value, c = s && clip(s.id), cam = s?.part ? null : camera.value
   if (!c) return []
   return [c.reused && 'Also in a video you have not published.',
     s.failed && `This clip cannot be shown. ${s.failed}`,
-    s.outdated && 'It was recorded with other game settings than the ones you have now. The timeline can record it again.',
+    s.outdated && 'It was recorded with other game settings than the ones you have now, or with CS2\'s own killfeed in the picture. The timeline can record it again.',
+    s.part && s.unrecorded && `The ${s.part} is recorded with your next recording.`,
     cam?.waiting && 'The gun cam is recorded with your next recording.',
     cam?.auto && 'The drop gets the gun cam by itself.',
     way.value?.wanted && way.value.wanted !== way.value.kind && `${cap(into(way.value.wanted))} does not fit here once the clips are on the beat, so it comes in ${into(way.value.kind)}.`,
@@ -102,7 +109,7 @@ const panel = computed<Panel | null>(() => {
       pick: v => setPreset(v === presets.defaultId.value ? null : v), footer: { label: 'Your presets', run: () => { openStep.value = 'presets' } },
     }
     case 'clips': return {
-      legend: `${plural(d.shots.length, 'clip')} in this video, ${spares.value.length} spare`, name: 'clips',
+      legend: `${plural(clips.value.length, 'clip')} in this video, ${spares.value.length} spare`, name: 'clips',
       actions: [...spares.value.slice(0, 4).map((c: any) => ({
         label: `Add ${c.kills === 1 ? kills(c).toLowerCase() : kills(c)}, ${c.weapons.join(', ')}, ${mapName(c.map)} round ${c.round}`,
         desc: !c.recorded ? 'Recorded with your next recording.' : c.reused ? 'Also in a video you have not published.' : undefined,
@@ -128,7 +135,7 @@ const panel = computed<Panel | null>(() => {
     }
     case 'angle': return cam && {
       legend: 'Where the camera is', name: 'angle', value: cam.angle,
-      items: Object.keys(s.angles).map(k => ({ value: k, label: cap(from(k)) })), pick: v => setCam(cam.id, cam.shape, v),
+      items: Object.keys(ANGLE).filter(k => k in s.angles).map(k => ({ value: k, label: cap(from(k)) })), pick: v => setCam(cam.id, cam.shape, v),
     }
     case 'big': return cam && {
       legend: 'Big kill messages', name: 'big', value: big.value,
@@ -178,8 +185,8 @@ const word = 'cursor-pointer underline decoration-1 underline-offset-[.15em] tra
         <li v-for="a in aside" :key="a">{{ a }}</li>
       </ul>
       <div v-if="!shot.parent" class="mt-6.5 flex flex-wrap gap-2 border-t border-default pt-4">
-        <UButton icon="i-lucide-chevron-left" :disabled="at === 0" @click="move(selected!, at - 1)">Move earlier</UButton>
-        <UButton trailing-icon="i-lucide-chevron-right" :disabled="at === draft.shots.length - 1" @click="move(selected!, at + 1)">Move later</UButton>
+        <UButton icon="i-lucide-chevron-left" :disabled="order()[0] === selected" @click="nudge(selected!, -1)">Move earlier</UButton>
+        <UButton trailing-icon="i-lucide-chevron-right" :disabled="order().at(-1) === selected" @click="nudge(selected!, 1)">Move later</UButton>
       </div>
       <div v-if="!shot.parent" class="mt-2 flex flex-wrap gap-2">
         <UButton @click="leaveOut(selected!)">Remove clip</UButton>

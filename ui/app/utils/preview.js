@@ -15,11 +15,27 @@ export function callout(shot, t, vertical) {
   return [vertical ? smooth(gone / 0.06) * (1 - smooth((gone - CALLOUT + 0.3) / 0.3)) : 1, 1 + 0.35 * (1 - smooth(gone / 0.2))]
 }
 
-/** How far down CS2's own killfeed reaches at a second of a clip with big kill messages, which replace it, or 0:
- * feed_bottom() in edit.py. */
-export function feedBottom(shot, at) {
-  const rows = Math.min((shot?.feed ?? []).filter(([start, end]) => start <= at && at < end).length, 5)
-  return rows ? 186 + 34 * rows : 0
+/** Which killfeed rows to draw at a second of a clip and song time t, as [row, x, y, output pixels per killfeed pixel, how
+ * much it shows]: feed_rows() in edit.py. */
+export function feedRows(shot, at, t, vertical, small = true) {
+  const all = shot?.feed ?? [], big = Boolean(shot?.emphasis && all.some(r => r.own && r.from <= at && at < r.to)), mine = big || vertical
+  const rows = all.map((r, i) => [i, r]).filter(([, r]) => r.from <= at && at < r.to && (r.own || !mine)).slice(-5)
+  const [shown, pop] = big ? callout(shot, t, vertical) : [vertical ? Number(small) : Number(!shot?.baked), 1]
+  if (!rows.length || !shown) return []
+  const [size, top, right, most] = vertical ? (big ? [1.8 * pop, 1150, 0, 1040] : [1.5, 250, 0, 1040]) : big ? [2 * pop, 176, 1670, 1640] : [1, 175, 1642, 1640]
+  const fit = Math.min(size, most / Math.max(...all.filter(r => r.own || !mine).map(r => r.width)))
+  let y = top
+  return rows.map(([i, r]) => {
+    const there = Math.min(1, (r.to - at) / .25), row = [i, vertical ? (1080 - r.width * fit) / 2 : right - r.width * fit, y, fit, shown * there]
+    y += 34 * fit * there
+    return row
+  })
+}
+
+/** How far down the killfeed in a recording's own picture has to be hidden at a second of it, or 0: feed_bottom() in edit.py. */
+export function feedBottom(shot, at, vertical) {
+  const rows = shot?.baked ? shot.feed.filter(r => r.from <= at && at < r.to) : []
+  return rows.some(r => vertical ? r.width > 378 : shot.emphasis && r.own) ? 186 + 34 * Math.min(rows.length, 5) : 0
 }
 
 /** The angle of a preset's dark corners, in radians. MontCS's presets write it as a part of PI ("vignette=PI/7"), a look
@@ -35,17 +51,39 @@ export function remap(shot, t) {
   return curve[i] + (curve[i + 1] - curve[i]) * (at - i)
 }
 
+/** The song time at which the music starts to fade in: where the montage before a video goes black, as it only has its gunshots, or the start. */
+export const soundFrom = shots => shots.find(s => s.black)?.black ?? shots[0].times[0]
+/** The song time until which the picture and the music come in, as they do in an intro with a camera: where the first clip starts. None for the others. */
+export const clearFrom = shots => shots[0].part === 'intro' && !shots.some(s => s.black) ? shots.find(s => s.part !== 'intro').times[0] : null
+/** How open the music is at song time t, from 0, muffled, to 1: it opens up in an intro with a camera, and closes in an outro. */
+function openness(shots, t) {
+  const part = x => Math.min(Math.max(x, 0), 1), clear = clearFrom(shots), start = shots[0].times[0], end = shots.at(-1).times.at(-1)
+  const leave = shots.find(s => s.part === 'outro')?.times[0]
+  return ((clear === null ? 1 : part((t - start) / (clear - start))) * (leave === undefined ? 1 : part((end - t) / (end - leave)))) ** 3
+}
+/** How loud the music is at song time t, from 0 to 1: it fades in, and out at the end, and is quieter the more it is muffled. */
+export function loudness(shots, t) {
+  const part = x => Math.min(Math.max(x, 0), 1)
+  const from = soundFrom(shots), clear = clearFrom(shots)
+  return (DULL + (1 - DULL) * openness(shots, t)) * part((t - from) / (clear === null ? FADE_IN : clear - from)) * part((shots.at(-1).times.at(-1) - t) / FADE_OUT)
+}
+
 const FPS = 60, OVERRUN = 0.25  // as in edit.py
+const CUTS_IN = 0.3, CUTS_LEVEL = 0.35  // the picture comes up from black, at the start and after the montage, and the montage's gunshots come in; those together are about half as loud as another one. As in edit.py
+const PUNCH = 2, MOST = 1.95  // how strong the zoom and shake are, as in edit.py
+const killHits = shot => shot.times.slice(1, -1).map((k, i) => [k, shot.hits?.[i] ?? 1])
+const MUFFLE = 400, DULL = 2 / 3  // Hz the muffled music goes up to, as in edit.py; and how much of its height is left (measured on eight songs)
+const FADE_IN = 1, FADE_OUT = 2  // seconds the music comes in and everything goes out, as in edit.py
 const AHEAD = 24  // frames decoded past the one showing, so the next ones are ready in time even at burst speed
+const SILENT = 1500  // ms a decoder may take to answer; three starting at once take about 600
 const CALLOUT = 1.5  // seconds the big kill messages show after a kill, as in edit.py
+const SOON = 5  // seconds of clips that are here before it plays
 const SHOWN = 0.15  // seconds from a kill until its message is in the picture, as in moves.py
 const MIXES = ['none', 'fade', 'fadewhite', 'smoothleft', 'smoothup', 'zoomin', 'hblur']
 // The transitions of moves.py. The numbers they run on come from frames() there, compose() draws the same as blend().
 const MOVES = {gun: 9, dive: 10, flick: 11, portal: 12, scope: 13, burn: 14, radar: 15}
 const ART = {gun: s => `/files/preview/${s.id}-gun.png`, portal: s => `/files/preview/${s.id}-outline.png`, burn: s => `/files/preview/${s.id}-flash.png`}
 const VERTEX = `attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }`
-// Each video frame is 960x710: the game picture, then the killfeed rows, then their mask. Beside those, for vertical: the
-// part of the game picture long killfeed rows reach into, without them (for_preview() in edit.py).
 const FRAGMENT = `precision highp float;
 varying vec2 uv;
 uniform sampler2D a, b, art;
@@ -53,32 +91,24 @@ uniform mat3 a0, a1, b0, b1, m0, m1;  // output to source pixels now and one fra
 uniform vec4 v, v1, v2, v3;
 uniform vec3 next;  // v.xyz one frame later
 uniform vec4 moveA, moveB;   // zoom margin, shift x, shift y, flash
-// the big kill messages: how much they show, how much larger than at rest, if the clip has them, and down to where they hide CS2's own
-uniform vec4 calloutA, calloutB;
-uniform float hasA, hasB, progress, vertical, killfeed, vignette;
+uniform float hideA, hideB;  // down to where the killfeed in the picture itself has to be hidden, or 0
+uniform float hasA, hasB, progress, vertical, vignette;
 uniform int mix_;
 uniform vec4 grade;          // contrast, saturation, gamma, tone
-uniform float fade;
-const float GAME = 1080. / 1420., FEED = 170. / 1420.;
+uniform float fade, lit;  // lit: how far the picture is up from black
 
 const vec2 SIZE = vec2(1920., 1080.);
 ${GRADED}
 ${CORNERED}
 
-vec3 game(sampler2D tex, vec4 call, vec2 at) {
+vec3 game(sampler2D tex, float hide, vec2 at) {
   at.y = clamp(at.y, .001, .999);
-  vec3 c = texture2D(tex, vec2(at.x, at.y * GAME)).rgb;
+  vec3 c = texture2D(tex, at).rgb;
   vec2 p = at * SIZE;
-  if (vertical > .5 && p.x > 920. && p.x < 1268. && p.y > 172. && p.y < 400.) {
-    vec2 t = p.y < 340. ? p - vec2(920., 172.) : p + vec2(480., -340.);
-    t = vec2(t.x / 1920., GAME + t.y / 1420.);
-    c = mix(c, texture2D(tex, t).rgb, smoothstep(.4, .6, texture2D(tex, t + vec2(0., FEED)).r));
-  }
   float there = min(p.x - 1006., 1670. - p.x) / 24.;
-  // hide_feed() in edit.py: on landscape, while the mask has a first row, so a big one lies over it
-  if (vertical < .5 && there > 0. && p.y > 176. && p.y < call.w && texture2D(tex, vec2(.5, GAME + FEED + 16. / 1420.)).r > .5) {
-    vec3 above = texture2D(tex, vec2(p.x, 352. - p.y) / vec2(1920., 1420.)).rgb, below = texture2D(tex, vec2(p.x, 2. * call.w - p.y) / vec2(1920., 1420.)).rgb;
-    c = mix(c, mix(above, below, smoothstep(176., call.w, p.y)), min(there, 1.));
+  if (there > 0. && p.y > 176. && p.y < hide) {  // hide_feed() in edit.py
+    vec3 above = texture2D(tex, vec2(p.x, 352. - p.y) / SIZE).rgb, below = texture2D(tex, vec2(p.x, 2. * hide - p.y) / SIZE).rgb;
+    c = mix(c, mix(above, below, smoothstep(176., hide, p.y)), min(there, 1.));
   }
   return c;
 }
@@ -86,51 +116,22 @@ vec2 spot(vec2 at, vec4 move) {
   vec2 s = vertical > .5 ? vec2(.5 + (at.x - .5) * 608. / 1920., at.y) : at;
   return move.x + s * (1. - 2. * move.x) + move.yz;
 }
-vec3 finish(sampler2D tex, vec3 c, vec2 at, vec4 call) {
-  if (call.x > 0.) {  // the killfeed rows large, below the crosshair or over CS2's own: with_callout() in edit.py
-    vec2 screen = vertical > .5 ? vec2(1080., 1920.) : SIZE;
-    float s = (vertical > .5 ? 1.8 : 2.) * call.y;
-    vec2 f = (at * screen - (vertical > .5 ? vec2(540. - 360. * s, 1150.) : vec2(1670. - 720. * s, 176.))) / s;  // killfeed pixels
-    if (vertical < .5 && f.x > 0. && f.x < 720. && f.y > 0. && f.y < 170.) {  // lined up on the right: how far does this row reach?
-      float reach = 0., line = GAME + FEED + (floor(f.y / 34.) * 34. + 16.) / 1420.;
-      for (int i = 0; i < 9; i++) {
-        float further = reach + 180. / exp2(float(i));
-        if (texture2D(tex, vec2((960. + further) / 1920., line)).r > .5) reach = further;
-      }
-      f.x -= 360. - floor(reach + .5);
-    }
-    if (f.x > 0. && f.x < 720. && f.y > 0. && f.y < 170.) {
-      vec2 t = vec2((600. + f.x) / 1920., GAME + f.y / 170. * FEED);
-      c = mix(c, texture2D(tex, t).rgb, smoothstep(.4, .6, texture2D(tex, t + vec2(0., FEED)).r) * call.x);
-    }
-  }
-  c = graded(c, grade, fade);
-  if (vertical > .5 && killfeed > .5 && call.z < .5) {  // the big messages replace it
-    vec2 f = vec2(at.x, (at.y * 1920. - 250.) / 255.);
-    if (f.y > 0. && f.y < 1.) {
-      vec2 t = vec2((600. + f.x * 720.) / 1920., GAME + f.y * FEED);
-      c = mix(c, texture2D(tex, t).rgb, smoothstep(.4, .6, texture2D(tex, t + vec2(0., FEED)).r));
-    }
-  }
-  return c;
-}
-vec3 clip(sampler2D tex, float has, vec4 move, vec4 call, vec2 at) {
+vec3 clip(sampler2D tex, float has, vec4 move, float hide, vec2 at) {
   if (has < .5) return vec3(.09, .13, .17);
-  vec2 s = spot(at, move);
-  return finish(tex, game(tex, call, s) + move.w, at, call);
+  return graded(game(tex, hide, spot(at, move)) + move.w, grade, fade);
 }
-vec3 A(vec2 at) { return clip(a, hasA, moveA, calloutA, at); }
-vec3 B(vec2 at) { return clip(b, hasB, moveB, calloutB, at); }
+vec3 A(vec2 at) { return clip(a, hasA, moveA, hideA, at); }
+vec3 B(vec2 at) { return clip(b, hasB, moveB, hideB, at); }
 
 vec2 through(mat3 m, vec2 p) { vec3 h = m * vec3(p, 1.); return h.xy / h.z; }
-vec3 sweep(sampler2D tex, vec4 call, mat3 from, mat3 to, vec2 p) {
+vec3 sweep(sampler2D tex, float hide, mat3 from, mat3 to, vec2 p) {
   vec3 c = vec3(0.);
   float grain = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);  // fine noise instead of stripes
   for (int i = 0; i < 14; i++) {
     float k = (float(i) + grain) / 14. * .8;
     vec2 s = through(from * (1. - k) + to * k, p) / SIZE;
     s = 1. - abs(mod(s, 2.) - 1.);  // mirrored past the edges
-    c += game(tex, call, s);
+    c += game(tex, hide, s);
   }
   return c / 14.;
 }
@@ -195,20 +196,20 @@ vec3 compose(vec2 p) {
   if (mix_ == 9) {
     float slid = -a0[2][0], soft = max(abs(a1[2][0] - a0[2][0]), 2.);
     float there = v.x > 0. ? smoothstep(0., 1., (p.x - slid) / soft) : smoothstep(0., 1., (1920. + slid - p.x) / soft);
-    return mix(mix(sweep(b, calloutB, b0, b1, p), sweep(a, calloutA, a0, a1, p), there), game(a, calloutA, p / SIZE),
+    return mix(mix(sweep(b, hideB, b0, b1, p), sweep(a, hideA, a0, a1, p), there), game(a, hideA, p / SIZE),
       texture2D(art, p / SIZE).r * (1. - v.y));
   }
-  if (mix_ <= 11) return progress < .5 ? sweep(a, calloutA, a0, a1, p) : sweep(b, calloutB, b0, b1, p);
+  if (mix_ <= 11) return progress < .5 ? sweep(a, hideA, a0, a1, p) : sweep(b, hideB, b0, b1, p);
   if (mix_ == 12) {
     float edge = (texture2D(art, through(m0, p) / SIZE).r - .5) * 32. * v.x;
     float inside = smoothstep(-1., 1., edge) * v.y, near = min(edge, 0.) / 9.;
-    return mix(sweep(a, calloutA, a0, a1, p), sweep(b, calloutB, b0, b1, p), inside)
+    return mix(sweep(a, hideA, a0, a1, p), sweep(b, hideB, b0, b1, p), inside)
       + exp(-near * near) * (1. - inside) * (1. - progress) * v.y * vec3(1., .35, .35);
   }
-  if (mix_ == 13) return (mix(sweep(a, calloutA, a0, a1, p), sweep(b, calloutB, b0, b1, p), v.y) + v.z) * (1. - smoothstep(v.x - 14., v.x, length(off)));
+  if (mix_ == 13) return (mix(sweep(a, hideA, a0, a1, p), sweep(b, hideB, b0, b1, p), v.y) + v.z) * (1. - smoothstep(v.x - 14., v.x, length(off)));
   if (mix_ == 14) {
     float gone = smoothstep(0., .08, texture2D(art, p / SIZE).r - 1. + 1.1 * progress);
-    return mix(sweep(a, calloutA, a0, a0, p), sweep(b, calloutB, b0, b0, p), gone) + (1. - abs(2. * gone - 1.)) * (1. - progress) * vec3(1.3, .8, .3);
+    return mix(sweep(a, hideA, a0, a0, p), sweep(b, hideB, b0, b0, p), gone) + (1. - abs(2. * gone - 1.)) * (1. - progress) * vec3(1.3, .8, .3);
   }
   vec3 c = vec3(0.);
   float away, grain = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -219,8 +220,8 @@ vec3 compose(vec2 p) {
     if (i == 0) away = far;
   }
   // the footage turns into the model from the player outwards, and back at the other end
-  if (v3.x < FAR) c = mix(sweep(a, calloutA, a0, a0, p), c, spread(away, v3.x)) + front(away, v3.x);
-  if (v3.y > 0.) c = mix(c, sweep(b, calloutB, b0, b0, p), spread(away, v3.y)) + front(away, v3.y);
+  if (v3.x < FAR) c = mix(sweep(a, hideA, a0, a0, p), c, spread(away, v3.x)) + front(away, v3.x);
+  if (v3.y > 0.) c = mix(c, sweep(b, hideB, b0, b0, p), spread(away, v3.y)) + front(away, v3.y);
   return c;
 }
 void main() {
@@ -228,7 +229,7 @@ void main() {
   float p = progress;
   if (mix_ >= 9) {
     vec3 drawn = compose(spot(uv, moveB) * SIZE) + moveB.w;
-    c = p < .5 ? finish(a, drawn, uv, calloutA) : finish(b, drawn, uv, calloutB);
+    c = graded(drawn, grade, fade);
   } else if (mix_ == 0) c = B(uv);
   else if (mix_ == 2) c = p < .5 ? mix(A(uv), vec3(1.), smoothstep(0., .4, p)) : mix(vec3(1.), B(uv), smoothstep(.5, 1., p));
   else if (mix_ == 3) c = mix(A(uv), B(uv), smoothstep(0., 1., uv.x + p * 2. - 1.));
@@ -240,48 +241,103 @@ void main() {
     for (int i = 0; i < 12; i++) { vec2 at = vec2(clamp(uv.x + spread * (float(i) / 11. - .5), 0., 1.), uv.y); c += mix(A(at), B(at), p); }
     c /= 12.;
   } else c = mix(A(uv), B(uv), p);
-  gl_FragColor = vec4(cornered(clamp(c, 0., 1.), uv, vertical, vignette), 1.);
+  gl_FragColor = vec4(cornered(clamp(c, 0., 1.), uv, vertical, vignette) * lit, 1.);
 }`
 
-/** One clip's frames, decoded on demand from its preview file, as the index from the engine describes them. */
-class Clip {
-  constructor(bytes, index) {
-    Object.assign(this, {bytes, frames: index.frames, fps: index.fps, done: new Map(), start: 0, queued: -1})
-    // software: resetting NVIDIA's decoder for a jump takes about 270 ms, software decoding about 10
-    this.config = {codec: index.codec, description: new Uint8Array(index.description), hardwareAcceleration: 'prefer-software', optimizeForLatency: true}
+// A row of the killfeed, over the finished picture: the rows of killfeed.py, one below the other in one picture
+const ROW_VERTEX = `attribute vec2 p; uniform vec4 box, part; varying vec2 uv;
+void main() { vec2 at = vec2(p.x * .5 + .5, .5 - p.y * .5); uv = part.xy + at * part.zw; vec2 s = box.xy + at * box.zw; gl_Position = vec4(s.x * 2. - 1., 1. - s.y * 2., 0., 1.); }`
+const ROW_FRAGMENT = `precision mediump float; varying vec2 uv; uniform sampler2D rows; uniform float shown, lit;
+void main() { vec4 c = texture2D(rows, uv); gl_FragColor = vec4(c.rgb * lit, c.a * shown); }`
+
+/** Running decoders, handed from clip to clip. In WebKitGTK starting or resetting one takes 170 to 320 ms, and they queue up
+ * for it; one that runs has a frame from anywhere, of any clip with the same setup, in a few ms if it gets a keyframe first. */
+class Decoders {
+  free = []
+
+  take(index) {
+    const setup = JSON.stringify([index.codec, index.description])
+    this.free = this.free.filter(d => d.decoder.state === 'configured')  // one that failed has closed itself
+    const [idle] = this.free.filter(d => d.setup === setup).sort((a, b) => a.asked.size - b.asked.size)
+    if (idle) { this.free.splice(this.free.indexOf(idle), 1); return idle }
+    const made = {setup, asked: new Map(), sent: 0, heard: performance.now()}
+    made.decoder = new VideoDecoder({error: () => {}, output: frame => {
+      const [clip, n] = made.asked.get(frame.timestamp) ?? []
+      made.asked.delete(frame.timestamp); made.heard = performance.now()
+      clip && !clip.closed ? clip.receive(n, frame) : frame.close()
+    }})
+    // software: jumps are quicker than on NVIDIA's decoder
+    made.decoder.configure({codec: index.codec, description: new Uint8Array(index.description), hardwareAcceleration: 'prefer-software', optimizeForLatency: true})
+    return made
   }
 
-  /** Frame n if it is decoded, else the nearest decoded one before it, as [n, VideoFrame]; asks for the ones after it. */
-  at(n) {
+  give(d) {
+    if (d.decoder.state !== 'configured') return
+    if (this.free.length < 3) this.free.push(d)
+    else d.decoder.close()
+  }
+
+  /** Start the three that playing needs (two clips in a transition and the next one), once. Done when they have answered. */
+  warm(bytes, index) {
+    const [pos, size] = index.frames[0]
+    return this.warmed ??= Promise.race([new Promise(done => setTimeout(done, 2 * SILENT)), Promise.all([0, 1, 2].map(() => this.take(index)).map(d => new Promise(done => {
+      d.heard = performance.now()
+      d.asked.set(d.sent, [{receive: (_, frame) => { frame.close(); done() }}, 0])
+      d.decoder.decode(new EncodedVideoChunk({type: 'key', timestamp: d.sent++, data: bytes.subarray(pos, pos + size)}))
+      this.give(d)
+    })))])
+  }
+}
+
+/** The frames of one clip for one shot, decoded on demand from its preview file, as the index from the engine describes them. */
+class Clip {
+  constructor(id, bytes, index, decoders) {
+    Object.assign(this, {id, bytes, index, decoders, frames: index.frames, fps: index.fps, done: new Map(), start: 0, queued: -1, arrived: -1, since: 0})
+  }
+
+  /** Frame n if it is decoded, else the nearest one that is, as [n, VideoFrame]; asks for it and, with more, the ones after it. */
+  at(n, more) {
     n = Math.min(Math.max(n, 0), this.frames.length - 1)
-    if (this.decoder?.state !== 'configured' || n < this.start || n > this.queued + AHEAD) this.restart(n)
-    for (let i = this.queued + 1; i <= Math.min(n + AHEAD, this.frames.length - 1); i++) {
-      const [pos, size, key] = this.frames[i]
-      this.decoder.decode(new EncodedVideoChunk({type: key ? 'key' : 'delta', timestamp: i, data: this.bytes.subarray(pos, pos + size)}))
-      this.queued = i
+    // one that stopped answering would leave a single picture for the whole clip: another takes over
+    if (this.d?.asked.size && performance.now() - this.d.heard > SILENT && this.d.decoder.state === 'configured') this.d.decoder.close()
+    const lost = this.d?.decoder.state !== 'configured'
+    // WebKitGTK hands over about four frames for each one drawn. So while dragging, the picture asked for comes first: a
+    // new one for every move would only make a queue
+    if (lost || more || this.arrived >= this.queued || performance.now() - this.since > 500) {
+      let key = n
+      while (key > 0 && !this.frames[key][2]) key--
+      if (lost) this.d = this.decoders.take(this.index)
+      // from the keyframe before n: for a jump, to start, and to skip what lies between
+      if (lost || n < this.start || key > this.queued + 1) Object.assign(this, {start: key, queued: key - 1, arrived: key - 1})
+      const until = Math.min(more && this.arrived >= n ? n + AHEAD : n, this.frames.length - 1)
+      if (this.queued < until) this.since = performance.now()
+      while (this.queued < until) this.ask(this.queued + 1)
     }
     let best = null
-    for (const [k, frame] of this.done) {
-      if (k < n - 2 || k > n + AHEAD + 2) { frame.close(); this.done.delete(k) }  // no longer needed
-      else if (k <= n && (!best || k > best[0])) best = [k, frame]
-    }
+    for (const [k, frame] of this.done) if (!best || this.off(k, n) < this.off(best[0], n)) best = [k, frame]
+    for (const [k, frame] of this.done) if (k !== best[0] && (k < n - 2 || k > n + AHEAD + 2)) { frame.close(); this.done.delete(k) }  // no longer needed
     return best
   }
 
-  /** Decode from the keyframe at or before n: for a jump, and to start. */
-  restart(n) {
-    if (this.decoder?.state !== 'configured') {
-      this.decoder?.state !== 'closed' && this.decoder?.close()
-      this.decoder = new VideoDecoder({output: frame => { this.done.get(frame.timestamp)?.close(); this.done.set(frame.timestamp, frame) }, error: () => {}})
-    } else this.decoder.reset()
-    this.decoder.configure(this.config)
-    let key = n
-    while (key > 0 && !this.frames[key][2]) key--
-    this.start = key; this.queued = key - 1
+  /** How far frame k is from n. One after n only counts if there is none just before it. */
+  off(k, n) { return k <= n ? n - k : k - n + 3 }
+
+  ask(i) {
+    const [pos, size, key] = this.frames[i], {d} = this
+    if (!d.asked.size) d.heard = performance.now()
+    d.asked.set(d.sent, [this, i])
+    d.decoder.decode(new EncodedVideoChunk({type: key ? 'key' : 'delta', timestamp: d.sent++, data: this.bytes.subarray(pos, pos + size)}))
+    this.queued = i
+  }
+
+  receive(n, frame) {
+    this.done.get(n)?.close(); this.done.set(n, frame)
+    if (n >= this.start && n <= this.queued) this.arrived = n
   }
 
   close() {
-    if (this.decoder && this.decoder.state !== 'closed') this.decoder.close()
+    this.closed = true
+    if (this.d) this.decoders.give(this.d)
     for (const frame of this.done.values()) frame.close()
     this.done.clear()
   }
@@ -292,7 +348,7 @@ export class Preview {
    * url turns a path on the engine (/files/...) into an address the page can fetch. */
   constructor(canvases, {onTime, onState, url = path => path, volume = 0.1}) {
     Object.assign(this, {onTime, onState, url, line: null, volume, time: 0, playing: false,
-      clips: new Map(), files: new Map(), songUrl: '', playId: 0})
+      clips: new Map(), decoders: new Decoders(), files: new Map(), songUrl: '', playId: 0})
     // A view is one canvas with its own WebGL context, and what it last uploaded. Only the ones shown (on) are drawn.
     this.views = Object.entries(canvases).map(([format, canvas]) => ({
       canvas, vertical: format === 'vertical', on: format === 'vertical', uploaded: [], held: [], seconds: [], shown: null,
@@ -310,16 +366,21 @@ export class Preview {
   }
 
   setup(view) {
-    const {gl} = view, program = gl.createProgram()
-    for (const [type, code] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
-      const shader = gl.createShader(type)
-      gl.shaderSource(shader, code); gl.compileShader(shader)
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader))
-      gl.attachShader(program, shader)
+    const {gl} = view
+    const link = (vertex, fragment) => {
+      const program = gl.createProgram()
+      for (const [type, code] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+        const shader = gl.createShader(type)
+        gl.shaderSource(shader, code); gl.compileShader(shader)
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader))
+        gl.attachShader(program, shader)
+      }
+      gl.bindAttribLocation(program, 0, 'p')
+      gl.linkProgram(program); gl.useProgram(program)
+      return program
     }
-    gl.bindAttribLocation(program, 0, 'p')
-    gl.linkProgram(program); gl.useProgram(program)
-    view.program = program
+    view.rows = link(ROW_VERTEX, ROW_FRAGMENT); view.sheets = new Map()
+    const program = view.program = link(VERTEX, FRAGMENT)
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
@@ -344,7 +405,7 @@ export class Preview {
     Object.assign(this, {line, ready, songUrl})
     // a clip that is not ready any more is being made again from a new recording: its old picture goes
     for (const id of this.known ?? []) if (!ready.has(id)) {
-      this.clips.get(id)?.close(); this.clips.delete(id)
+      this.drop(clip => clip.id === id)
       for (const url of this.files.keys()) if (url.startsWith(`/files/preview/${id}.`) || url.startsWith(`/files/preview/${id}-`)) this.files.delete(url)
     }
     this.known = new Set(ready)
@@ -365,7 +426,7 @@ export class Preview {
       const url = `/files/preview/${name}`, id = name.slice(0, -4)
       this.files.delete(url)
       for (const view of this.views) if (view.shown === url) view.shown = null
-      if (name.endsWith('.mp4')) { this.files.delete(this.clipFiles(id)[2]); this.clips.get(id)?.close(); this.clips.delete(id) }
+      if (name.endsWith('.mp4')) { this.files.delete(this.clipFiles(id)[2]); this.drop(clip => clip.id === id) }
     }
     if (again.length && this.line) this.prefetch()
   }
@@ -401,7 +462,7 @@ export class Preview {
   /** Load the song, then the clips in the order they play, a few at a time. */
   async prefetch() {
     const run = this.prefetchRun = {}
-    const urls = [this.songUrl, ...this.line.shots.flatMap((s, k) => [this.art(k), ...this.ready.has(s.id) ? this.clipFiles(s.id) : []].filter(Boolean))]
+    const urls = [this.songUrl, ...this.line.shots.flatMap((s, k) => [this.art(k), s.feed?.length && s.feedArt, ...this.ready.has(s.id) ? this.clipFiles(s.id) : []].filter(Boolean))]
     const next = async () => { while (urls.length && this.prefetchRun === run) await this.file(urls.shift()).promise.catch(() => {}) }
     await Promise.all([next(), next(), next()])
   }
@@ -411,55 +472,83 @@ export class Preview {
   async play() {
     if (!this.line) return
     this.silence()
-    const id = ++this.playId
+    const id = this.starting = ++this.playId  // the clock stands still until it plays
     this.audio ??= new AudioContext()
     this.onState('loading')
     try {
       await this.audio.resume()
-      const now = this.line.shots.findLast(s => s.times[0] <= this.start + this.time) ?? this.line.shots[0]
-      // only what is needed to start; gunshots join in when their files arrive
-      const [video, , index] = this.clipFiles(now.id)
-      await Promise.all([this.file(this.songUrl).promise, ...this.ready.has(now.id) ? [this.file(video).promise, this.file(index).promise] : []])
+      const at = this.start + this.time, now = this.line.shots.findLast(s => s.times[0] <= at) ?? this.line.shots[0]
+      // only what is needed to start: this clip and those of the next seconds, or the montage before a video, with a clip
+      // every 0.15 s, gets ahead of its files and is without its gunshots. Those of later clips join in when their files arrive
+      const files = s => this.ready.has(s.id) ? [0, 2].map(i => this.file(this.clipFiles(s.id)[i]).promise) : []
+      const soon = this.line.shots.filter(s => s !== now && s.times[0] > at && s.times[0] < at + SOON)
+      await Promise.all([this.file(this.songUrl).promise, ...files(now), ...soon.flatMap(files).map(p => p.catch(() => {})),
+        ...[now, ...soon].filter(s => this.ready.has(s.id)).map(s => this.file(this.clipFiles(s.id)[1]).promise.catch(() => {}))])
+      const [bytes, , index] = this.clipFiles(now.id).map(url => this.files.get(url)?.value)
+      if (bytes && index) await this.decoders.warm(bytes, index)
     } catch (error) {
-      if (id === this.playId) { this.playing = false; this.onState('paused') }
+      if (id === this.playId) { this.playing = false; this.starting = 0; this.onState('paused') }
       throw error
     }
     if (id !== this.playId) return  // paused or restarted while loading
     if (this.time > this.end - this.start - 0.2) this.time = 0
-    const {audio} = this, zero = audio.currentTime + 0.12
+    const {audio} = this, zero = audio.currentTime + 0.2  // the montage's first gunshot starts 0.1 s before the video
     this.gain = audio.createGain(); this.gain.gain.value = this.volume
     const limiter = audio.createDynamicsCompressor()
     Object.assign(limiter.threshold, {value: -3}); limiter.ratio.value = 20; limiter.attack.value = 0.002
-    limiter.connect(this.gain).connect(audio.destination)
+    // everything fades out at the end, and the music fades in, also when it starts within a fade
+    const begin = soundFrom(this.line.shots) - this.start
+    const origin = zero - this.time, end = this.end - this.start, out = audio.createGain(), music = audio.createGain(), cuts = audio.createGain()
+    const ramp = (param, from, to, a, b) => {
+      const at = Math.min(Math.max((this.time - a) / (b - a), 0), 1)
+      param.value = from + (to - from) * at  // until the fade
+      param.setValueAtTime(from + (to - from) * at, Math.max(origin + a, zero))
+      if (at < 1) param.linearRampToValueAtTime(to, origin + b)
+    }
+    ramp(out.gain, 1, 0, end - FADE_OUT, end); const clear = clearFrom(this.line.shots)
+    ramp(music.gain, 0, 1, begin, clear === null ? begin + FADE_IN : clear - this.start); ramp(cuts.gain, 0, CUTS_LEVEL, 0, CUTS_IN)
+    limiter.connect(out).connect(this.gain).connect(audio.destination); cuts.connect(limiter)
+    const {shots} = this.line, low = audio.createBiquadFilter(), bright = audio.createGain(), dull = audio.createGain()
+    low.frequency.value = MUFFLE; low.Q.value = -3.01  // a low-pass one, as ffmpeg's: its 0.707 in dB
+    music.connect(bright).connect(limiter); music.connect(low).connect(dull).connect(limiter)
+    const now = openness(shots, this.start + this.time), leave = shots.find(s => s.part === 'outro')?.times[0]
+    bright.gain.value = now; dull.gain.value = 1 - now
+    for (const [a, b] of [[this.start, clear], [leave, this.end]]) {
+      const at = Math.max(a, this.start + this.time)
+      if (a === undefined || b === null || at >= b) continue
+      const open = Float32Array.from({length: 65}, (_, i) => openness(shots, at + (b - at) * i / 64)), when = origin + at - this.start
+      bright.gain.setValueCurveAtTime(open, when, b - at); dull.gain.setValueCurveAtTime(open.map(x => 1 - x), when, b - at)
+    }
     this.nodes = []
-    const add = (buffer, when, offset, length, level, envelope) => {
+    const add = (buffer, when, offset, length, level, envelope, into = limiter) => {
       const node = audio.createBufferSource(), gain = audio.createGain()
       node.buffer = buffer; gain.gain.value = level
       if (envelope) {
         gain.gain.setValueAtTime(0, when); gain.gain.linearRampToValueAtTime(level, when + 0.05)
         gain.gain.setValueAtTime(level, when + 0.35); gain.gain.linearRampToValueAtTime(0, when + length)
       }
-      node.connect(gain).connect(limiter); node.start(when, offset, length); this.nodes.push(node)
+      node.connect(gain).connect(into); node.start(when, offset, length); this.nodes.push(node)
     }
-    add(this.file(this.songUrl).value, zero, this.start + this.time, this.end - this.start - this.time, 0.85)
-    this.zero = zero - this.time
-    const {zero: origin, start} = this, level = this.line.preset.shots
+    const from = this.start + this.time  // the first beat can be found a moment before the song starts
+    add(this.file(this.songUrl).value, zero - Math.min(from, 0), Math.max(from, 0), this.end - Math.max(from, 0), 0.85, false, music)
+    this.zero = origin; this.from = this.time
+    const {start} = this, level = this.line.preset.shots
     if (level) for (const s of this.line.shots.filter(s => this.ready.has(s.id))) {
       this.file(this.clipFiles(s.id)[1]).promise.then(sound => {
         if (id !== this.playId) return
         for (let i = 1; i < s.times.length - 1; i++) {
           const from = Math.max(s.source[i] - 0.15, 0), when = origin + s.times[i] - (s.source[i] - from) - start
-          if (when > audio.currentTime) add(sound, when, from, 0.75, level, true)
+          if (when > audio.currentTime) add(sound, when, from, 0.75, level, true, s.times[i] < start + begin ? cuts : limiter)
         }
       }).catch(() => {})
     }
-    this.playing = true
+    this.playing = true; this.starting = 0
     this.onState('playing')
   }
 
   silence() { this.nodes?.forEach(n => { try { n.stop() } catch { /* not started yet */ } }); this.nodes = [] }
   pause() {
-    this.playId++; this.silence(); this.playing = false
+    this.playId++; this.silence(); this.playing = false; this.starting = 0
     this.onState('paused')
   }
   seek(time) {
@@ -469,40 +558,49 @@ export class Preview {
   setVolume(volume) { this.volume = volume; if (this.gain) this.gain.gain.value = volume }
 
   // --- Picture
-  /** A clip's frame source, once its file and index are here. */
-  clip(id) {
-    if (!this.ready.has(id)) return null
-    let clip = this.clips.get(id)
+  /** What a shot uses of its clip. The montage before a video can use the clip that starts it: each has its own place in it. */
+  key(shot) { return `${shot.id} ${shot.source[0]}` }
+
+  /** A shot's frame source, once the file and index of its clip are here. */
+  clip(shot) {
+    if (!this.ready.has(shot.id)) return null
+    let clip = this.clips.get(this.key(shot))
     if (!clip) {
-      const [bytes, , index] = this.clipFiles(id).map(url => this.file(url).value)
+      const [bytes, , index] = this.clipFiles(shot.id).map(url => this.file(url).value)
       if (!bytes || !index) return null
-      this.clips.set(id, clip = new Clip(bytes, index))
+      this.decoders.warm(bytes, index)
+      this.clips.set(this.key(shot), clip = new Clip(shot.id, bytes, index, this.decoders))
     }
     return clip
   }
+  drop(which) { for (const [key, clip] of this.clips) if (which(clip, key)) { clip.close(); this.clips.delete(key) } }
+
+  /** The first frames of a shot, decoded before they are needed. */
+  ahead(shot) { if (shot && this.playing) this.follow(shot, shot.times[0] - shot.transition[1] / 2 / FPS) }
 
   /** The frame of a clip the plan wants at song time t, as [n, VideoFrame], or null while none is decoded yet. last:
    * the moment of the clip at which it stops and stands still. */
   follow(shot, t, last = shot.length) {
-    const clip = this.clip(shot.id)
+    const clip = this.clip(shot)
     if (!clip) return null
     const want = Math.min(Math.max(remap(shot, t), 0), last)
-    return clip.at(Math.round(want * clip.fps))
+    return clip.at(Math.round(want * clip.fps), this.playing)
   }
 
+  /** As motion() in edit.py. */
   move(shot, t, earlier = []) {
-    const {zoom, shake, flash} = this.line.preset
-    const kills = [...earlier, ...shot.times.slice(1, -1)].filter(k => t >= k)
-    const pulse = rate => kills.reduce((sum, k) => sum + Math.exp(-rate * (t - k)), 0)
-    const hit = Math.min(1.3, pulse(6)), n = Math.round((t - shot.times[0]) * FPS)
-    return [(1 - 1 / (1 + Math.max(zoom, shake ? 0.02 : 0) * hit)) / 2, shake * hit * Math.sin(n * 2.1) / 1920,
+    const {zoom, flash} = this.line.preset, shake = PUNCH * this.line.preset.shake
+    const kills = [...earlier, ...killHits(shot)].filter(([k]) => t >= k)
+    const pulse = (rate, hard) => kills.reduce((sum, [k, hit]) => sum + (hard ? hit : 1) * Math.exp(-rate * (t - k)), 0)
+    const hit = Math.min(MOST, pulse(6, true)), n = Math.round((t - shot.times[0]) * FPS)
+    return [(1 - 1 / (1 + Math.max(PUNCH * zoom, 2.4 * shake / 1080) * hit)) / 2, shake * hit * Math.sin(n * 2.1) / 1920,
       shake * hit * Math.sin(n * 2.9) / 1080, flash * Math.min(1, pulse(14))]
   }
 
   frame() {
     if (!this.line || !this.works) return
-    if (this.playing) {
-      this.time = Math.max(this.audio.currentTime - this.zero, 0)
+    if (this.playing && !this.starting) {
+      this.time = Math.max(this.audio.currentTime - this.zero, this.from)
       if (this.time >= this.end - this.start) { this.time = this.end - this.start; this.pause() }
       this.onTime(this.time)
     }
@@ -515,6 +613,8 @@ export class Preview {
     const {gl, textures, uploaded, held, seconds: shown} = view, {line} = this, {shots, preset} = line, t = this.start + this.time
     let i = shots.length - 1
     while (i > 0 && t < shots[i].times[0]) i--
+    // the montage before a video ends in black
+    if (shots[i].black && t >= shots[i].black) { this.ahead(shots[i + 1]); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return }
     // A transition is centred on its cut: find the one that is running, if any
     let from = null, to = shots[i], name = 'none', progress = 0, frame = 0, echo = []
     for (const k of [i, i + 1]) {
@@ -526,22 +626,25 @@ export class Preview {
         from = shots[k - 1]; to = s; frame = (t - start) * FPS
         name = held ? 'fade' : kind; progress = held ? 0 : (t - start - hold) / (2 * half - hold)
       }
-      if (s?.steps && k === i) echo = shots[k - 1].times.slice(1, -1)  // the kill before it still shakes the picture
+      if (s?.steps && k === i) echo = killHits(shots[k - 1])  // the kill before it still shakes the picture
     }
     const own = from && to.steps, kept = own && line.hold.includes(to.transition[0])
-    if (own) echo = from.times.slice(1, -1)
+    if (own) echo = killHits(from)
     const active = [from, to], next = shots[shots.indexOf(to) + 1]
     const uniform = (key, ...values) => gl[`uniform${values.length}f`](view.uniform(key), ...values)
+    // the clips that are done make room first, so a new one gets a decoder that runs
+    const used = [...active, next].filter(Boolean).map(s => this.key(s))
+    this.drop((clip, key) => !used.includes(key))
     active.forEach((shot, unit) => {
       const still = kept && shot === from, frame = shot && this.follow(shot, t, still ? shot.source.at(-2) + SHOWN : undefined)
       if (frame && uploaded[unit] !== frame[1]) {  // a new frame: upload it, once
         gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, textures[unit])
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, frame[1])
-        uploaded[unit] = frame[1]; held[unit] = shot.id; shown[unit] = frame[0] / this.clip(shot.id).fps
+        uploaded[unit] = frame[1]; held[unit] = shot.id; shown[unit] = frame[0] / this.clip(shot).fps
       }
       uniform(unit ? 'hasB' : 'hasA', shot && held[unit] === shot.id ? 1 : 0)
       uniform(unit ? 'moveB' : 'moveA', ...(shot ? this.move(shot, t, shot === to ? echo : []) : [0, 0, 0, 0]))
-      uniform(unit ? 'calloutB' : 'calloutA', ...callout(shot, t, view.vertical), shot?.emphasis ? 1 : 0, feedBottom(shot, shown[unit]))
+      uniform(unit ? 'hideB' : 'hideA', feedBottom(shot, shown[unit], view.vertical))
     })
     if (own) {
       const at = Math.min(frame, to.steps.length - 1), k = Math.min(Math.floor(at), to.steps.length - 2), between = at - k
@@ -559,19 +662,55 @@ export class Preview {
       }
       if (url && view.shown !== url) name = 'fade'  // still loading
     }
-    if (next) this.follow(next, next.times[0] - next.transition[1] / 2 / FPS)  // its first frames, decoded before they are needed
-    for (const [id, clip] of this.clips) if (!active.some(s => s?.id === id) && next?.id !== id) { clip.close(); this.clips.delete(id) }
+    this.ahead(next)
     const [contrast, saturation, gamma, tone, fade] = preset.color && preset.grade || [1, 1, 1, 0, 0]
     uniform('grade', contrast, saturation, gamma, tone); uniform('fade', fade)
+    // every video comes up from black, and so does the first clip after the montage; it ends in black too. Before it plays,
+    // the first picture shows instead
+    const montage = shots.findIndex(s => s.black), part = x => Math.min(Math.max(x, 0), 1)
+    const clear = clearFrom(shots)
+    const rise = !this.playing && !this.time ? 1 : part((t - (montage >= 0 && i > montage ? shots[montage + 1].times[0] : this.start)) / (clear === null ? CUTS_IN : clear - this.start))
+    const lit = rise * part((this.end - t) / (shots.at(-1).part ? 2 : 0.8))
+    uniform('lit', lit)
     // glow, shine and clarity are drawn over the whole picture, and the dark corners after them
     const {glow = 0, shine = 0, clarity = 0} = preset, vignette = corners(preset.vignette)
     const sharpen = Number(/^unsharp=5:5:([\d.]+)$/.exec(preset.sharpen || '')?.[1] ?? 0), light = glow || shine || clarity || sharpen
     uniform('vignette', light ? 0 : vignette)
-    uniform('killfeed', preset.killfeed ? 1 : 0); uniform('vertical', view.vertical ? 1 : 0); uniform('progress', progress)
+    uniform('vertical', view.vertical ? 1 : 0); uniform('progress', progress)
     gl.uniform1i(view.uniform('mix_'), MOVES[name] ?? MIXES.indexOf(name))
     if (light) (view.light ??= new Light(gl, view.vertical)).begin()
     else gl.viewport(0, 0, view.canvas.width, view.canvas.height)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     if (light) { view.light.end({glow, shine, clarity, sharpen, vignette}); gl.useProgram(view.program) }
+    const unit = name !== 'none' && progress < 0.5 ? 0 : 1, shot = active[unit]  // in a transition, the clip there is more of
+    if (shot && held[unit] === shot.id) this.feed(view, shot, feedRows(shot, shown[unit], t, view.vertical, preset.killfeed), lit)
+  }
+
+  /** The killfeed rows of feedRows(), over what is drawn already. */
+  feed(view, shot, rows, lit) {
+    const {gl, sheets} = view, picture = rows.length && this.file(shot.feedArt).value
+    if (!picture) return
+    gl.activeTexture(gl.TEXTURE7)  // Light has those up to 6
+    if (sheets.get(shot.feedArt)?.picture !== picture) {
+      if (sheets.size > 3) { const [[url, old]] = sheets; gl.deleteTexture(old.texture); sheets.delete(url) }
+      const texture = gl.createTexture()
+      gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture)
+      gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+      sheets.set(shot.feedArt, {picture, texture})
+    }
+    gl.bindTexture(gl.TEXTURE_2D, sheets.get(shot.feedArt).texture)
+    gl.useProgram(view.rows)
+    const at = name => gl.getUniformLocation(view.rows, name), [w, h] = view.vertical ? [1080, 1920] : [1920, 1080]
+    gl.uniform1i(at('rows'), 7); gl.uniform1f(at('lit'), lit)
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    for (const [i, x, y, size, shown] of rows) {
+      const {width} = shot.feed[i]
+      gl.uniform4f(at('box'), x / w, y / h, width * size / w, 31 * size / h)
+      gl.uniform4f(at('part'), 0, i * 124 / picture.height, width / 1024, 124 / picture.height)
+      gl.uniform1f(at('shown'), shown)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    }
+    gl.disable(gl.BLEND); gl.useProgram(view.program)
   }
 }

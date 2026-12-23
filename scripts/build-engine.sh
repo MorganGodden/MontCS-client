@@ -26,6 +26,7 @@ $VENV/bin/python -m PyInstaller --noconfirm --clean --onedir --name montcs-engin
   --collect-submodules beat_this --collect-data beat_this --collect-submodules segment_anything \
   --collect-submodules yt_dlp --collect-all yt_dlp_ejs \
   --add-binary "$SITE/torchvision/_C_stable.so:torchvision" --add-binary "$SITE/torchvision/image_stable.so:torchvision" \
+  --add-data "$PWD/fonts:fonts" \
   --add-binary "$SITE/torchvision.libs:torchvision.libs" \
   app.py
 

@@ -66,6 +66,8 @@ Closing the window keeps MontCS running, with an icon in the tray (Open, Quit). 
 
 - Only moments with 2 or more kills within 6 seconds of each other, plus single wallbang and smoke kills (`find_clips` in `csdm.py`).
 - Of those, only the kinds picked in the setup window's Clips step, or in the library under Clips, Clips to capture: 2k, 3k, 4k, 5k (or more), smoke kill, wallbang, each with or without "Headshots only" (every kill in the clip is one). A clip needs to fit one of them, so a 2k with a wallbang in it counts as either (`captured` in `csdm.py`). Kept in `data/capture.json`; without it, all of them, 2k with headshots only. Videos only use these. Other clips that are already recorded or in a video stay in the library.
+- The best rated go first. More kills and headshots rate a clip higher; kills through smoke or a wall rate it lower, because you hardly see them.
+- MontCS puts the clip with several kills closest together on the drop, plays each map's clips together, and ends before the song gets quiet when that fits. An order you choose yourself is kept.
 - Click a clip in the timeline to take it out: Remove clip is for this video only, Never use clip keeps it out of every new one (`data/never.json`). Its page in the library has Use this clip again.
 - A video needs at least 61 seconds of these and stops at the first point past that, so spare clips are kept for the next one. Nothing is stretched or repeated to get there (`MIN_SECONDS` in `edit.py`).
 - Settings changes that default (30 seconds to 3 minutes, `LENGTHS` in `edit.py`; the page keeps your choice). To change it for one video, click its length in the sentence that describes it; the next video goes back to your default. The planner takes 15 seconds to 10 minutes (`seconds` in what it is sent).
@@ -85,12 +87,13 @@ These are recorded into the picture, so they only count for new recordings. Each
 
 ## Presets
 
-A preset is all a video is made with: speed, effects, transitions, gun cam, colour, light, detail, sound, and the killfeed on vertical. Only four things are outside it, the same for every preset: how long videos are and the formats they are made in (vertical, landscape or both; Settings has these two), which clips are captured, and [how CS2 looks](#how-cs2-looks) while it records, because recordings are shared by all videos.
+A preset is all a video is made with: speed, effects, transitions, intro and outro, gun cam, colour, light, detail, sound, and the killfeed on vertical. Only four things are outside it, the same for every preset: how long videos are and the formats they are made in (vertical, landscape or both; Settings has these two), which clips are captured, and [how CS2 looks](#how-cs2-looks) while it records, because recordings are shared by all videos.
 
 MontCS has two, Velocity and Cinematic, tagged MontCS, and you can make your own. Presets, at the top, is a page with all of them: pick one to see every setting, duplicate one to change any of it, with a large example of what you change. Velocity and Cinematic can't be renamed, changed or deleted, and their names are reserved: none of your own can be called either, in any case (`reserved` in `edit.py`, `isReserved` in `ui/app/utils/presets.ts`). Click the preset in the video's sentence to use another for one video; Make default in Presets changes it for the next ones. The setup window goes through the default preset a step at a time; a change to Velocity or Cinematic there makes a preset of your own from it.
 
 The colour, light and detail are drawn by ffmpeg as a video is made, so changing them never needs a new recording:
 
+- **Zoom and shake:** as set for each kill, and 1.5 times that for a headshot (`motion` in `edit.py`, `move` in `preview.js`).
 - **Colour:** brightness, contrast, saturation, cool and warm, and faded blacks (`look_preset` on the server).
 - **Light:** glow (what is bright spills into the picture around it), shine (glints and reflections, whatever is brighter than around it, light up) and dark corners.
 - **Detail:** clarity (texture and depth), sharpening and motion blur.
@@ -128,11 +131,17 @@ After recording, the app looks for what each clip offers: the victim's outline, 
 ## Big kill messages
 
 A kill through smoke or a wall is hard to see. For those clips, the killfeed shows large: on vertical below the crosshair,
-where it pops in after each kill and fades out after 1.5 seconds, in 16:9 at the top right, over the place of CS2's own
-killfeed and for as long as that would show it. It is on by itself for smoke kills and wallbangs; click any clip in the
-timeline and change "with big kill messages on" in its sentence. It is the player's own killfeed rows, found in the picture the same way
-as for the killfeed on vertical (`with_callout` in `edit.py`), and replaces that one for the whole clip. In 16:9, CS2's own killfeed at the top right is hidden while the big one is there,
-yours and everyone else's rows: the picture around it is mirrored into its place (`hide_feed`). Until your first kill it shows as usual.
+where it pops in after each kill and fades out after 1.5 seconds, in 16:9 at the top right, in place of the small
+killfeed and for as long as CS2 would show it. It is on by itself for smoke kills and wallbangs; click any clip in the
+timeline and change "with big kill messages on" in its sentence. It shows your own kills and assists. Until the first of
+them, 16:9 has the small killfeed.
+
+**In the code:** every killfeed in a video is drawn, not filmed. CS2 records without one, `killfeed.py` draws each row
+once from the demo (four times as large as CS2 does, with the icons of your own CS2) and keeps them beside the small copies
+(`<clip>-feed.png`), and `feed_rows` in `edit.py` says where they go. They are laid over the finished picture, so no effect
+blurs, shakes or colours them. Recordings from before that have CS2's killfeed in the picture: where another is drawn, it
+is hidden behind mirrored scenery (`hide_feed`), which can be seen. They count as older recordings, so the timeline and
+the library offer to record them again. The font is Chakra Petch, because CS2's own is encrypted.
 
 ## Gun cam
 
@@ -148,12 +157,25 @@ The drop clip gets one by default (Velocity: from the kill, Cinematic: a replay,
 - The camera does not know the map, so it can go through walls. Pick another angle then. The demo does not say where the gun is, only where you are and look, so the gun camera follows your view: running and recoil move the gun in the picture, and for a moment while you crouch or stand up it dips and your head can show.
 - Needs Steam's Linux runtime (SteamLinuxRuntime_sniper). If filming fails, the clip says so and the video cannot be exported until you try again, film it another way or remove it. MontCS never uses other footage or another clip in its place.
 
+## Intro and outro
+
+A preset can put something before and after the clips (Presets, Start and end). Both are off in Velocity, Cinematic and every preset from before there were any. They are whole bars long, end or start on a cut to the clips, and do not count towards the video's length.
+
+- **Intro, Rapid kills, then black:** the last kill of up to 14 of the video's clips, at most a quarter of a second each, then at least a beat of black before the first clip. It uses the first-person recordings, so nothing new is recorded.
+- **Intro, Slow shot of you:** a free camera follows you up to the first clip's first kill, along the way you just walked, so not through a wall. If you hardly moved it is behind you, and can be in one.
+- **Intro, Fly-in, time frozen** (about three seconds)**:** the camera flies into your head while the world almost stands still, along the line you just walked, so not through a wall. If you hardly moved it comes from behind you, and can go through one.
+- **Outro, You, then black** and **Last victim, you, then black:** free cameras at the end of the last clip; the picture fades out over two seconds.
+
+Every video comes up from black in 0.3 seconds (the two intros with a camera take their whole length), and so does the first clip after the rapid kills. The music fades in over the first second, and all sound fades out over the last two. The rapid kills have only their gunshots, which come in over 0.3 seconds and are about half as loud as the others: there the music fades in once the picture is black. In the two intros with a camera the music takes the whole intro to come in, and starts muffled (only what is below 400 Hz) and opens up until the first clip starts. In an outro it gets muffled again until the end. The timeline draws the song as loud as it plays.
+
+The free cameras are recorded like the [gun cam](#gun-cam), once for each clip, and say so in the timeline until they are. How the frozen one works: CS2 ignores `demo_timescale` while it records, but with `cl_demo_freecam 1` and `+forward` its camera moves on every frame and not once a tick. That camera always flies at the same pace, so the way to your head decides how many ticks the shot has (under half a second), and they are recorded at the frame rate that makes 480 pictures of them, 4 seconds at 120, which the video plays a little faster (`fly`, `fly_fps` and `slow_down` in `guncam.py`). The first ticks, in which the camera gets going, are cut off. The server plans them (`bookends` in its `edit.py`).
+
 ## Good to know
 
-- Close CS2 before you start. Steam has to be running. With `gamescope` installed, CS2 records without a window, so you can keep using the PC; without it, leave CS2's window alone while it records. If you are Online in Steam, you appear offline while it records, so friends do not see you playing. Steam still counts it as CS2 playtime: CS2 cannot play demos without signing in to Steam.
+- Close CS2 before you start. If Steam is closed, MontCS opens it in the background, waits until it has signed in, and leaves it open. With `gamescope` installed, CS2 records without a window, so you can keep using the PC; without it, leave CS2's window alone while it records. If you are Online in Steam, you appear offline while it records, so friends do not see you playing. Steam still counts it as CS2 playtime: CS2 cannot play demos without signing in to Steam.
 - Recording takes about 5 seconds per second of footage plus 25 seconds per match, and about 1 GB of temporary space per second on the drive CS2 is on. Recordings are kept in `data/clips`.
 - The preview plays small copies with the same timing as the final video. It leaves out motion blur, and is slightly brighter. The exported video has none of these differences.
-- The killfeed on vertical videos shows your own kills. It is found by the red outline CS2 draws around them (a row shows once both its sides can be seen, so never only a part of it), at the place your HUD settings put it (`FEED_RIGHT` and the lines around it in `edit.py`).
+- The killfeed on vertical videos shows your own kills and assists.
 - CS Demo Manager 3.21.1 overwrites your CS2 video and audio settings. This app backs them up to `data/cfg-backup` and puts them back afterwards. If it was killed while recording, start it again before you play.
 - CS2 updates can break old demos, or CS Demo Manager itself. For the latter, put a newer release in `vendor/csdm`.
 - Matches you removed are not downloaded again. To bring one back, add its demo file. For FACEIT and other sites, download the demo there and add it.

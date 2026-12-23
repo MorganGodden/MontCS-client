@@ -21,6 +21,7 @@ import app  # noqa: E402
 import csdm  # noqa: E402
 import edit  # noqa: E402
 import game  # noqa: E402
+import killfeed  # noqa: E402
 import moves  # noqa: E402
 from montcs_server.planner import edit as planner  # noqa: E402
 
@@ -103,6 +104,8 @@ def rendered(preset, shown, kind, silence, tmp):
     shots, start, end = shown
     for s in shots:
         s["clip"], s["art"] = app.footage({**s["of"], "camera": s["camera"]})[0], app.PREVIEW / s["of"]["id"]
+        s.update(feed=killfeed.prepare(s["of"], csdm.steam_id(), app.PREVIEW / s["of"]["id"]), feed_art=str(s["art"]),
+                 baked=any(csdm.baked(p) for p in (app.filmed({**s["of"], "camera": s["camera"]}) if s["camera"] else [s["clip"]])))
         if not s["clip"].exists():
             raise FileNotFoundError(f"{s['clip'].name} is not recorded")
     tmp.mkdir()

@@ -6,7 +6,7 @@
 export type Preset = {
   name: string, speed: string, zoom: number, shake: number, flash: number, cuts: string[], drop: string, moves: string[], uses: number,
   guncam: string, contrast: number, saturation: number, gamma: number, tone: number, fade: number, glow: number,
-  shine: number, corners: number, clarity: number, sharpen: number, blur: number, shots: number, killfeed: boolean,
+  shine: number, corners: number, clarity: number, sharpen: number, blur: number, shots: number, killfeed: boolean, intro: string, outro: string,
 }
 export type PresetKey = Exclude<keyof Preset, 'name'>
 
@@ -24,8 +24,11 @@ export const CUTS: [string, string][] = [['cut', 'Hard cut'], ['dissolve', 'Diss
 export const MOVES: [string, string][] = [['scope', 'Through the scope'], ['portal', 'Victim portal'], ['dive', 'Target dive'], ['radar', 'Map flight'], ['flick', 'Flick-through'], ['gun', 'Gun stays'], ['burn', 'Muzzle burn']]  // MOVES in moves.py
 export const CAMERAS: [string, string][] = [['pov', 'Off: first person'], ['switch', 'From the last kill'], ['replay', 'Replay after'], ['whole', 'The whole clip']]
 
+export const INTROS: [string, string][] = [['none', 'Off'], ['montage', 'Rapid kills, then black'], ['slow', 'Slow shot of you'], ['frozen', 'Fly-in, time frozen']]
+export const OUTROS: [string, string][] = [['none', 'Off'], ['you', 'You, then black'], ['victim', 'Last victim, you, then black']]
+
 /** Settings that presets shared, and videos made, before do not have yet (ADDED in edit.py). */
-const ADDED: Partial<Preset> = { gamma: 1, fade: 0, glow: 0, shine: 0, clarity: 0, moves: MOVES.map(m => m[0]), killfeed: true }
+const ADDED: Partial<Preset> = { gamma: 1, fade: 0, glow: 0, shine: 0, clarity: 0, moves: MOVES.map(m => m[0]), killfeed: true, intro: 'none', outro: 'none' }
 
 /** One setting in the editor. A range is shown as `scale` times the value, in steps of `step`; chips are any of the
  * options, `least` of them or more; a pair is one of two. */
@@ -38,14 +41,15 @@ const pct = (id: PresetKey, label: string, max = 100): Control => ({ id, label, 
 export const GROUPS: [string, Control[]][] = [
   ['Time', [{ id: 'speed', label: 'Speed', kind: 'select', options: SPEEDS }]],
   ['On the kill', [
-    { id: 'zoom', label: 'Zoom', kind: 'range', min: 0, max: 15, step: 0.5, scale: 100, unit: '%' },
-    { id: 'shake', label: 'Shake', kind: 'range', min: 0, max: 20, step: 1, scale: 1, unit: ' px' },
+    { id: 'zoom', label: 'Zoom', kind: 'range', min: 0, max: 30, step: 1, scale: 200, unit: '%' },
+    { id: 'shake', label: 'Shake', kind: 'range', min: 0, max: 40, step: 2, scale: 2, unit: ' px' },
     pct('flash', 'White flash', 50), pct('shots', 'Gunshots')]],
   ['Transitions', [
     { id: 'moves', label: 'From your clips', kind: 'chips', options: MOVES, least: 0 },
     { id: 'uses', label: 'Each of them', kind: 'pair', options: [[1, 'Once a video'], [2, 'Twice']] },
     { id: 'cuts', label: 'Between them', kind: 'chips', options: CUTS, least: 1 },
     { id: 'drop', label: 'Into the drop', kind: 'select', options: CUTS }]],
+  ['Start and end', [{ id: 'intro', label: 'Intro', kind: 'select', options: INTROS }, { id: 'outro', label: 'Outro', kind: 'select', options: OUTROS }]],
   ['Gun cam', [{ id: 'guncam', label: 'On the drop', kind: 'select', options: CAMERAS }]],
   ['Colour', [
     { id: 'gamma', label: 'Brightness', kind: 'range', min: 80, max: 125, step: 1, scale: 100, around: 100, unit: '%' },
@@ -107,7 +111,8 @@ export function summary(p: Preset): string {
   const plain = p.cuts.every(c => c === 'cut' || c === 'dissolve')
   return [speed, p.zoom >= 0.07 ? 'strong zoom' : p.zoom > 0 ? 'slight zoom' : 'no zoom', p.shake && 'shake', p.flash && 'white flashes', p.glow && 'glow', p.shine && 'shine',
     plain ? (p.cuts.length === 1 && p.cuts[0] === 'cut' ? 'hard cuts' : 'plain cuts') : 'lively cuts',
-    { pov: 'no gun cam', switch: 'gun cam from the kill', replay: 'a gun cam replay', whole: 'gun cam on the drop' }[p.guncam]].filter(Boolean).join(' · ')
+    { pov: 'no gun cam', switch: 'gun cam from the kill', replay: 'a gun cam replay', whole: 'gun cam on the drop' }[p.guncam],
+    (p.intro ?? 'none') !== 'none' && 'an intro', (p.outro ?? 'none') !== 'none' && 'an outro'].filter(Boolean).join(' · ')
 }
 
 /** A preset as a code to share: its name and settings, as text to paste under Presets › Add a shared preset. */

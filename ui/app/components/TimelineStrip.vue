@@ -2,7 +2,7 @@
 // The timeline (DESIGN.md, Layout): docked under the stage, edge to edge. Every lane is in the video's time: the
 // ruler (drag to scrub), the clips (click one for its sentence in the column, drag to reorder, a seam for its way in)
 // and the song (drag it, or use the arrow keys, to move the drop a bar at a time).
-const { state, draft, choice, selected, openWord, songInfo, preview, time, span, clip, cut, act, move, addSpare, moveDrop, plan, openStep, recordAgain, recordingAgain } = useMontage()
+const { state, draft, choice, selected, openWord, songInfo, preview, time, span, clip, cut, act, move, nudge, addSpare, moveDrop, plan, openStep, recordAgain, recordingAgain } = useMontage()
 const has = computed(() => Boolean(draft.value?.shots.length && songInfo.value))
 const total = computed(() => span.value[1] - span.value[0])
 /** A label that fits a thin box: 2×, WB (wallbang), SM (smoke). */
@@ -11,19 +11,31 @@ const shots = computed(() => {
   if (!has.value) return []
   const all = draft.value.shots, lengths = all.map((s: any) => s.times.at(-1) - s.times[0])
   const sum = lengths.reduce((a: number, b: number) => a + b)
+  const clips = all.filter((s: any) => !s.part)
   let before = 0
-  return all.map((s: any, i: number) => {
-    const c = clip(s.id), length = lengths[i], at = before / sum * 100  // where its box starts in the strip, %
+  return all.flatMap((s: any, n: number) => {
+    // the montage before the video is one box, with its pictures side by side and its black end
+    const montage = s.part && !s.camera, cuts = montage ? all.filter((x: any) => x.part && !x.camera) : [s]
+    if (montage && s !== cuts[0]) return []
+    const c = clip(s.id), length = cuts.at(-1).times.at(-1) - s.times[0], share = (from: number, to: number) => ({ left: `${(from - s.times[0]) / length * 100}%`, width: `${(to - from) / length * 100}%` }), at = before / sum * 100  // where its box starts in the strip, %
     before += length
-    return {
-      s, c, i, length, at,
-      marks: s.times.slice(1, -1).map((k: number) => (k - s.times[0]) / length * 100),
-      rest: `${s.parent ? ', the replay' : ''}, ${c.weapons.join(', ')}, ${mapName(c.map)} round ${c.round}. Clip ${i + 1} of ${all.length}${s.drop ? ', the drop' : ''}.${s.failed ? ` Cannot be shown. ${s.failed}` : s.unrecorded ? ` ${c.recorded ? 'Its gun cam is not' : 'Not'} recorded yet.` : s.outdated ? ' Recorded with other game settings than yours now.' : ''}`,
-      mine: i > 0 && cut(all[i - 1], s) in choice.cuts,
-      way: i > 0 ? (state.value.moves[s.kind] ?? state.value.ordinary[s.kind] ?? s.kind) : '',
-    }
-  })
+    return [{
+      s, c, length, at, montage,
+      pictures: cuts.map((x: any) => ({ s: x, c: clip(x.id), at: share(x.times[0], x.black ?? x.times.at(-1)) })),
+      marks: montage ? [] : s.times.slice(1, -1).map((k: number) => (k - s.times[0]) / length * 100),
+      rest: montage ? `the intro: ${plural(cuts.length, 'kill')} in a rapid cut, then black.${cuts.some((x: any) => x.unrecorded || x.failed) ? ' Some cannot be shown yet.' : ''}` : `${s.part ? `the ${s.part}` : s.parent ? ', the replay' : ''}, ${c.weapons.join(', ')}, ${mapName(c.map)} round ${c.round}${s.part ? '' : `. Clip ${clips.indexOf(s) + 1} of ${clips.length}`}${s.drop ? ', the drop' : ''}.${s.failed ? ` Cannot be shown. ${s.failed}` : s.unrecorded ? ` ${c.recorded ? 'Its gun cam is not' : 'Not'} recorded yet.` : s.outdated ? ' Recorded with other game settings than yours now.' : ''}`,
+      mine: n > 0 && cut(all[n - 1], s) in choice.cuts,
+      seam: n > 0 && !(all[n - 1].part && !all[n - 1].camera),  // the montage ends in black
+      into: s.part ? `the ${s.part}` : `clip ${clips.indexOf(s) + 1}`,
+      way: n > 0 ? (state.value.moves[s.kind] ?? state.value.ordinary[s.kind] ?? s.kind) : '',
+    }]
+  }).map((x: any, i: number) => ({ ...x, i }))  // i: which box it is
 })
+/** The intro and the outro, as the stretch of the strip each takes, %. */
+const parts = computed(() => ['intro', 'outro'].map(name => {
+  const own = shots.value.filter((x: any) => x.s.part === name), length = own.reduce((sum: number, x: any) => sum + x.length, 0)
+  return { name, at: own[0]?.at, width: length / total.value * 100 }
+}).filter(p => p.width))
 
 // the clips whose picture here was recorded with other game settings than the ones of now; a replay is its clip again
 const old = computed(() => [...new Set(shots.value.filter((x: any) => x.s.outdated).map((x: any) => x.c))] as any[])
@@ -32,7 +44,7 @@ const strip = useTemplateRef<HTMLElement>('strip')
 const boxes = () => [...strip.value!.querySelectorAll<HTMLElement>('[data-clip]')]
 /** A clip's sentence opens in the column; from a seam, with its way in open. */
 function pick(i: number, word: string | null = null) {
-  const s = draft.value.shots[i]
+  const s = shots.value[i].s
   selected.value = s.id; preview.value!.seek(s.times[0] - preview.value!.start + 0.2)
   nextTick(() => { openWord.value = word })
 }
@@ -40,7 +52,7 @@ function onKey(e: KeyboardEvent, i: number) {
   const step = ({ ArrowLeft: -1, ArrowRight: 1 } as any)[e.key]
   if (!step) return
   e.preventDefault()
-  if (e.altKey) move(draft.value.shots[i].id, i + step)  // Alt+arrow moves the clip
+  if (e.altKey) { if (!shots.value[i].s.parent) nudge(shots.value[i].s.id, step) }  // Alt+arrow moves the clip
   else boxes()[i + step]?.focus()
 }
 
@@ -48,8 +60,8 @@ function onKey(e: KeyboardEvent, i: number) {
 const drag = ref<{ id: string, from: number, x0: number, dx: number, slot: number, line: number, on: boolean } | null>(null)
 let dragged = false  // swallows the click that ends a drag
 function grab(e: PointerEvent, i: number) {
-  if (e.button !== 0 || e.pointerType === 'touch') return  // on touch a swipe scrolls instead; the column moves clips there
-  drag.value = { id: draft.value.shots[i].id, from: i, x0: e.clientX, dx: 0, slot: i, line: 0, on: false }
+  if (e.button !== 0 || e.pointerType === 'touch' || shots.value[i].s.parent) return  // on touch a swipe scrolls instead; the column moves clips there
+  drag.value = { id: shots.value[i].s.id, from: i, x0: e.clientX, dx: 0, slot: i, line: 0, on: false }
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
 }
 function pull(e: PointerEvent) {
@@ -67,7 +79,8 @@ function release() {
   drag.value = null
   if (!d?.on) return
   dragged = true; setTimeout(() => { dragged = false })
-  if (d.slot !== d.from) move(d.id, d.slot)
+  // the clips before its new place, without the intro, the outro and replays
+  move(d.id, shots.value.filter((x: any) => x.s.id !== d.id).slice(0, d.slot).filter((x: any) => !x.s.parent).length)
 }
 const clickClip = (i: number) => { if (!dragged) pick(i) }
 
@@ -114,17 +127,18 @@ function drawWave() {
   g.scale(devicePixelRatio, devicePixelRatio)
   // one 2px bar every 3px, the loudest peak under it
   g.fillStyle = '#8c887f'
+  const own = draft.value.shots
   for (let px = 0; px < w; px += 3) {
     const t0 = start + (px - slide) / w * total.value, t1 = start + (px + 3 - slide) / w * total.value
     const from = Math.max(Math.floor(t0 * per), 0), to = Math.min(Math.max(Math.floor(t1 * per), from + 1), info.peaks.length)
     if (from >= info.peaks.length || to <= 0) continue
-    const p = Math.max(...info.peaks.slice(from, to))
+    const p = Math.max(...info.peaks.slice(from, to)) * loudness(own, start + (px + 1.5) / w * total.value)  // as loud as it plays
     g.fillRect(px, h / 2 - p * h * 0.45, 2, Math.max(p * h * 0.9, 1))
   }
   const x = (dropAt.value - start) / total.value * w + slide
   g.fillStyle = '#dcb866'; g.fillRect(x - 1, 0, 2, h)
 }
-watch([songInfo, span, dropBeat], drawWave, { flush: 'post' })
+watch([songInfo, span, dropBeat, draft], drawWave, { flush: 'post' })
 watch(openStep, () => nextTick(drawWave))  // back from the library, which hides it: nothing is drawn meanwhile
 onMounted(() => { drawWave(); addEventListener('resize', drawWave) })
 onUnmounted(() => removeEventListener('resize', drawWave))
@@ -153,9 +167,9 @@ const lane = 'self-center font-serif text-[17px] text-muted italic'
   <section aria-labelledby="tl-h" class="flex h-48 shrink-0 flex-col border-t border-default px-8 pb-3.5">
     <div class="flex h-10.5 shrink-0 items-center gap-3.5">
       <h2 id="tl-h" class="font-mono text-[11px] font-medium tracking-[.14em] text-highlighted uppercase">Timeline</h2>
-      <span class="shrink-0 text-[13px] text-muted">{{ has ? `${plural(draft.shots.length, 'clip')}, ${clock(total)}` : 'No clips yet' }}</span>
+      <span class="shrink-0 text-[13px] text-muted">{{ has ? `${plural(draft.shots.filter((s: any) => !s.part).length, 'clip')}, ${clock(total)}` : 'No clips yet' }}</span>
       <template v-if="old.length">
-        <span class="min-w-0 truncate text-[13px] text-warning">{{ old.length }} with other game settings</span>
+        <span class="min-w-0 truncate text-[13px] text-warning">{{ old.length }} older {{ old.length === 1 ? 'recording' : 'recordings' }}</span>
         <UButton class="h-7 shrink-0 text-[13px]" :disabled="recordingAgain" @click="recordAgain(old)">{{ recordingAgain ? 'Recording again' : old.length === 1 ? 'Record it again' : 'Record them again' }}</UButton>
       </template>
       <div v-if="has" class="ms-auto flex shrink-0 items-center gap-2">
@@ -170,7 +184,7 @@ const lane = 'self-center font-serif text-[17px] text-muted italic'
               <li class="flex items-center gap-2.5"><i class="h-3 w-[3px] rounded-full bg-primary" />Made from your clips</li>
               <li class="flex items-center gap-2.5"><i class="h-3 w-[3px] rounded-full bg-(--color-outline)" />Ordinary cut</li>
               <li class="flex items-center gap-2.5"><i class="size-2 rotate-45 bg-(--ui-text-highlighted)" />Picked by you</li>
-              <li class="flex items-center gap-2.5"><i class="h-2 w-px bg-(--ui-text-highlighted)" />Kill</li>
+              <li class="flex items-center gap-2.5"><i class="h-2 w-0.5 bg-kill" />Kill</li>
               <li class="flex items-center gap-2.5"><i class="h-3 w-4 border border-outline bg-[repeating-linear-gradient(135deg,var(--color-outline)_0_2px,transparent_2px_5px)]" />Not recorded yet</li>
               <li class="flex items-center gap-2.5"><i class="h-3 w-4 border border-dashed border-warning bg-(--color-outline)" />Other game settings</li>
               <li class="flex items-center gap-2.5"><i class="h-3 w-0.5 bg-primary" />The drop: drag the song to move it</li>
@@ -201,7 +215,7 @@ const lane = 'self-center font-serif text-[17px] text-muted italic'
           <button
             v-for="x in shots" :key="x.s.id" :data-clip="x.s.id" type="button" role="option" :aria-selected="selected === x.s.id"
             class="@container relative min-w-0 cursor-grab overflow-hidden rounded-[3px] bg-accented p-0 text-start transition-[filter,opacity] hover:brightness-110"
-            :class="[drag?.on && drag.from === x.i ? 'z-30 cursor-grabbing opacity-90 shadow-2xl shadow-black' : '', drag?.on && drag.from !== x.i && 'opacity-60']"
+            :class="[x.s.part && 'mt-4.5', x.montage && 'bg-black', drag?.on && drag.from === x.i ? 'z-30 cursor-grabbing opacity-90 shadow-2xl shadow-black' : '', drag?.on && drag.from !== x.i && 'opacity-60']"
             :style="{
               flex: `${x.length} 1 0`,
               transform: drag?.on && drag.from === x.i ? `translate(${drag.dx}px, -6px) scale(1.04)` : undefined,
@@ -209,33 +223,41 @@ const lane = 'self-center font-serif text-[17px] text-muted italic'
             @click="clickClip(x.i)" @keydown="onKey($event, x.i)" @pointerdown="grab($event, x.i)" @pointermove="pull" @pointerup="release" @pointercancel="drag = null"
           >
             <!-- its picture, without its colours when it was recorded with other game settings -->
-            <i
-              v-if="x.c.ready && x.s.video" class="absolute inset-0 bg-cover bg-center" :class="x.s.outdated && 'grayscale'"
-              :style="{ backgroundImage: `url('${engineUrl(`/files/preview/${x.s.video}.jpg?made=${x.c.made}`)}')` }"
-            />
+            <template v-for="p in x.pictures" :key="p.s.id">
+              <i
+                v-if="p.c.ready && p.s.video" class="absolute inset-y-0 bg-cover bg-center" :class="p.s.outdated && 'grayscale'"
+                :style="{ ...p.at, backgroundImage: `url('${engineUrl(`/files/preview/${p.s.video}.jpg?made=${p.c.made}`)}')` }"
+              />
+            </template>
             <!-- not recorded yet, or it cannot be: striped, inside the selection ring -->
             <i v-if="x.s.unrecorded || x.s.failed" class="absolute inset-0.5 rounded-[2px] border border-outline bg-[repeating-linear-gradient(135deg,rgb(0_0_0/.6)_0_6px,transparent_6px_12px)]" />
             <!-- recorded with other game settings: a dashed edge, inside the selection ring -->
             <i v-else-if="x.s.outdated" class="absolute inset-0.5 rounded-[2px] border-2 border-dashed border-warning" />
-            <i v-for="m in x.marks" :key="m" class="absolute top-0 h-2 w-px bg-(--ui-text-highlighted)/80" :style="{ left: `${m}%` }" />
+            <i v-for="m in x.marks" :key="m" class="absolute top-0 h-2 w-0.5 -translate-x-1/2 bg-kill" :style="{ left: `${m}%` }" />
             <b v-if="x.s.drop" class="absolute top-2 left-1.5 rounded-[2px] bg-primary px-1.5 font-mono text-[10px] font-medium text-(--ui-bg)">DROP</b>
-            <span class="absolute inset-x-0 bottom-0 hidden bg-linear-to-t from-black/80 to-transparent ps-1.5 pe-2 pt-3 pb-1.5 font-mono text-[11px] leading-none whitespace-nowrap text-(--ui-text-highlighted) @min-[2.25rem]:block">
+            <span v-if="!x.montage" class="absolute inset-x-0 bottom-0 hidden bg-linear-to-t from-black/80 to-transparent ps-1.5 pe-2 pt-3 pb-1.5 font-mono text-[11px] leading-none whitespace-nowrap text-(--ui-text-highlighted) @min-[2.25rem]:block">
               <span v-if="x.s.unrecorded || x.s.failed" aria-hidden="true" class="mb-1.5 hidden @min-[6.5rem]:block">{{ x.s.failed ? 'Failed' : 'Not recorded' }}</span>
-              <span v-else-if="x.s.outdated" aria-hidden="true" class="mb-1.5 hidden @min-[6.5rem]:block">Other settings</span>
-              <span class="@min-[4.25rem]:hidden">{{ short(x.c) }}</span><span class="hidden @min-[4.25rem]:inline">{{ kills(x.c) }}</span>
+              <span v-else-if="x.s.outdated" aria-hidden="true" class="mb-1.5 hidden @min-[6.5rem]:block">Older</span>
+              <template v-if="!x.s.part"><span class="@min-[4.25rem]:hidden">{{ short(x.c) }}</span><span class="hidden @min-[4.25rem]:inline">{{ kills(x.c) }}</span></template>
             </span>
             <i v-if="selected === x.s.id && !drag?.on" class="absolute inset-0 rounded-[3px] inset-ring-2 inset-ring-primary" />
             <span class="sr-only">{{ x.rest }}</span>
           </button>
+          <!-- the intro and the outro stand apart: lower, under their name, with a line to the video itself -->
+          <span
+            v-for="p in parts" :key="p.name" aria-hidden="true" :style="{ left: `${p.at}%`, width: `${p.width}%` }"
+            class="pointer-events-none absolute top-0 z-20 h-15.5 border-primary font-mono text-[10px] leading-3.5 tracking-[.1em] text-primary uppercase"
+            :class="p.name === 'intro' ? 'border-r-2 ps-0.5' : 'border-l-2 ps-1.5'"
+          >{{ p.name }}</span>
           <!-- where a dragged clip lands -->
           <i v-if="drag?.on" class="pointer-events-none absolute -top-1 -bottom-1 z-40 w-[3px] -translate-x-1/2 rounded-full bg-primary" :style="{ left: `${drag.line}px` }" />
         </div>
         <!-- a seam on every cut, 24px wide to hit, to pick that clip's way in -->
         <template v-if="!drag?.on">
           <button
-            v-for="x in shots.slice(1)" :key="'seam' + x.s.id" type="button"
+            v-for="x in shots.filter((x: any) => x.seam)" :key="'seam' + x.s.id" type="button"
             class="group absolute top-1.5 z-10 flex h-15.5 w-6 -translate-x-1/2 cursor-pointer justify-center p-0"
-            :style="{ left: `${x.at}%` }" :aria-label="`Transition into clip ${x.i + 1}: ${x.way}${x.mine ? ', picked by you' : ''}`" @click="pick(x.i, 'into')"
+            :style="{ left: `${x.at}%` }" :aria-label="`Transition into ${x.into}: ${x.way}${x.mine ? ', picked by you' : ''}`" @click="pick(x.i, 'into')"
           >
             <i class="h-full w-[3px] rounded-full shadow-[0_0_0_1px_rgb(0_0_0/.5)] transition-[width] group-hover:w-[5px]" :class="x.s.steps ? 'bg-primary' : 'bg-(--color-outline)'" />
             <i v-if="x.mine" class="absolute -top-1 size-2 rotate-45 bg-(--ui-text-highlighted)" />

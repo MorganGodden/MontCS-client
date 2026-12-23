@@ -35,7 +35,7 @@ def clips(ready=True, used=()):
              "weapons": ["AWP" if i == 0 else "AK-47"], "tags": ["wallbang"] if i == 0 else ["2x headshot"], "score": 4 - i,
              "used": i == 2, "file": f"s{i}.mp4", "reused": i == 1, "seconds": 6, "captured": False, "never": i == 1, "recorded": i != 1, "made": 1797000000, "outdated": False, "ready": False, "failed": False} for i in range(3)]
     return out
-REST = {"moves": ["scope", "portal", "dive", "radar", "flick", "gun", "burn"], "killfeed": True}  # of every preset
+REST = {"moves": ["scope", "portal", "dive", "radar", "flick", "gun", "burn"], "killfeed": True, "intro": "none", "outro": "none"}  # of every preset
 GAME = {"graphics": "mine", "gun": "mine", "dof": "off"}  # DEFAULT in game.py
 BASE = {
     "matches": [{"id": "m1", "map": "de_dust2", "date": "2026-12-10", "mode": "premier", "score": [13, 9], "seconds": 1900, "code": "CSGO-aaaaa"}], "songs": [{"id": "s1", "name": "Night Drive", "file": "s1.wav", "uses": 2},
@@ -96,6 +96,7 @@ SCENARIOS = {
     "ready": dict(BASE, clips=clips()),
     "unrecorded": dict(BASE, clips=[c | {"recorded": c["id"] != "c2", "ready": c["id"] != "c2"} if c["id"][0] == "c" else c for c in clips()]),
     "failed": dict(BASE, clips=clips()),
+    "bookends": dict(BASE, clips=clips()),
     "signed-out": dict(BASE, licensed=False, clips=[]),
 }
 scenario = "ready"
@@ -185,6 +186,11 @@ class Handler(SimpleHTTPRequestHandler):
                 draft.update(missing=2, record_seconds=110)
             if scenario == "failed":
                 draft["shots"] = [SHOTS[0] | {"camera": {"shape": "whole", "angle": "rifle"}, "video": None, "failed": "CS2 could not record its gun cam."}, *SHOTS[1:]]
+            if scenario == "bookends":  # the montage before the video, and an outro that is not recorded yet
+                part = lambda s, name, kind, a, b, **more: {**s, "id": f"{s['id']}~{name}", "parent": s["id"], "part": kind, "drop": False, "times": [a, (a + b) / 2, b], "camera": None, **more}
+                draft["shots"] = [*(part(s, "flash", "intro", start - 2 + i * 0.25, start - 1.75 + i * 0.25) for i, s in enumerate(SHOTS[:3])),
+                                  part(SHOTS[3], "flash", "intro", start - 1.25, start, black=start - 1), *SHOTS,
+                                  part(SHOTS[-1], "outro", "outro", end, end + 4, camera={"shape": "whole", "angle": "away"}, video=None, unrecorded=True)]
             return self.answer(draft)
         return self.answer({"ok": True})
 

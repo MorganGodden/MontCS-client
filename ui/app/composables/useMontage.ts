@@ -202,6 +202,8 @@ function move(id: string, to: number) {
   ids.splice(to, 0, ...ids.splice(from, 1))
   pin(); choice.order = ids; selected.value = id; plan()
 }
+/** Moves a clip this many places among the clips: an intro, an outro and replays have none of their own. */
+const nudge = (id: string, step: number) => move(id, order().indexOf(id) + step)
 function leaveOut(id: string) {
   pin(); choice.without.push(id)
   if (choice.order) choice.order = choice.order.filter((x: string) => x !== id)
@@ -267,6 +269,6 @@ export function useMontage() {
     state, draft, problem, stopped, connect, offerUpdate, selected, openStep, paged, shelf, showIn, openWord, safeZones, songInfo, preview, time, span, playState, volume, copying, choice, changed,
     length, lengthName, setLength, setDefaultLength, presetId, setPreset, formats, setFormats, takeDefaults,
     api, act, refresh, plan, start, recordAgain, recordingAgain, exportVideo, undo, clip, cut, named,
-    move, leaveOut, setNever, addSpare, setCut, setCam, setEmphasis, moveDrop, take, download,
+    move, nudge, order, leaveOut, setNever, addSpare, setCut, setCam, setEmphasis, moveDrop, take, download,
   }
 }

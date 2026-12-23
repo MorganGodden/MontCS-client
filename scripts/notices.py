@@ -36,9 +36,10 @@ def python_packages():
 
 
 def fonts():
-    """The page's fonts, bundled by @nuxt/fonts, and Kristi, outlined into the signature (ui/app/utils/signature.ts)."""
+    """The engine's font (fonts/), the page's, bundled by @nuxt/fonts, and Kristi, outlined into the signature (ui/app/utils/signature.ts)."""
     names = {"geist": "Geist", "geistmono": "Geist Mono", "instrumentserif": "Instrument Serif",
-             "kristi": "Kristi (its letters, outlined into the MontCS signature)"}
+             "kristi": "Kristi (its letters, outlined into the MontCS signature)",
+             "chakrapetch": "Chakra Petch (the killfeed in videos)"}
     return [f"{name}, SIL Open Font License 1.1\n\n" + need(ROOT / f"licenses/fonts/{file}.txt") for file, name in names.items()]
 
 

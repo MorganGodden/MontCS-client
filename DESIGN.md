@@ -43,7 +43,7 @@ Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-
 | Masthead | 72px high | `<header>`, the signature as the `<h1>` | the signature, "Video No. 4" in gold, Undo my changes · Library, Presets, Settings as text buttons · **Export video** |
 | Stage | the rest of the width | `<main>` | the picture(s), then one row: the figure caption, and play, time, volume, View |
 | Column | 440px wide | `<aside aria-label="Your video">`, scrolls on its own | the kicker, the sentence, its choices, the standfirst |
-| Timeline | 192px high, full width | `<section aria-labelledby>` | a 42px bar (count, how many clips have other game settings and "Record them again", Add a spare clip, Reset transitions, Key), the ruler, the Clips lane, the Song lane |
+| Timeline | 192px high, full width | `<section aria-labelledby>` | a 42px bar (count, how many older recordings there are and "Record them again", Add a spare clip, Reset transitions, Key), the ruler, the Clips lane, the Song lane |
 
 - Everything is on one surface, ink. 1px rules split the regions. There are no padding wrappers or cards around
   regions, and nothing in a region is boxed again.
@@ -159,7 +159,7 @@ setting of the finished video goes into the preset, never beside it.
   the person's own.
 - **The preset editor** (`PresetEditor`) shows every setting in groups with a kicker legend and a rule: Time (speed), On
   the kill (zoom, shake, white flash, gunshots), Transitions (from your clips, how often each of them, the ordinary ones
-  between them, into the drop), Gun cam (on the drop), Colour (brightness, contrast, saturation, cool and warm, faded
+  between them, into the drop), Start and end (intro, outro), Gun cam (on the drop), Colour (brightness, contrast, saturation, cool and warm, faded
   blacks), Light (glow, shine, dark corners), Detail (clarity, sharpening, motion blur), Vertical videos
   (killfeed). One row each, 116px for the label: a native range with its value in mono on the right, a native
   select, toggle buttons (`aria-pressed`; the last ordinary transition stays on; a line under the transitions from clips says when the speed
@@ -251,11 +251,11 @@ the page, hidden, because the preview draws on its canvases; the preview pauses,
   opens always shows.
 - **Clips to capture,** over the clips, opens a slideover with the setup window's list (`ClipKinds`). Each change is kept at
   once, as long as one kind is picked.
-- **Other game settings:** a recording keeps the game settings it was made with, as facts under How it was recorded. When
-  they are not the ones of now, its tile says "Other game settings" in warning text, and its column says so first, beside a
+- **Older recordings:** a recording keeps the game settings it was made with, as facts under How it was recorded. When
+  they are not the ones of now, or CS2's own killfeed is still in its picture, its tile says "Older recording" in warning text, and its column says so first, beside a
   warning edge, with "Record it again". Over the clips, "Record 5 clips again" does all the usable ones. Both ask first and
   say how long CS2 takes. The old recording stays until the new one is there. In the timeline such a clip is grey with a
-  dashed warning edge and says "Other settings" where that fits, when the picture it shows there is the one concerned; the
+  dashed warning edge and says "Older" where that fits, when the picture it shows there is the one concerned; the
   timeline's bar counts them, with "Record them again".
 - **Never use clip,** in a clip's column and in the timeline's clip sentence, keeps it out of every new video; it stays in
   the library, with "Use this clip again". Remove clip, in the timeline
@@ -296,6 +296,7 @@ Contrast ratios are against Ink. Text needs 4.5:1. An outline that is the only s
 | Hover | `--ui-bg-accented` | #1f1e1b | a row under the pointer | — |
 | Rule | `--ui-border` | #2b2a26 | lines between parts | decoration |
 | Strong rule | `--ui-border-accented` | #3b3a35 | menu edges, dashed empty lanes | decoration |
+| Kill | `--color-kill` (in `@theme`: `bg-kill`) | #ff3b30 | the kills on the timeline | 5.5 |
 | Outline | `--color-outline` (in `@theme`: `border-outline`, `decoration-outline`) | #78746b | underlines under words, radios, the outline button | 4.18 |
 | Paper | `--ui-text-highlighted` | #f2eee6 | titles, the sentence, the play button | 16.80 |
 | Text | `--ui-text` | #dcd8cf | body, the clip sentence | 13.67 |
@@ -470,6 +471,8 @@ Timeline parts are MontCS's own:
   Dust2 round 3. Clip 1 of 12."). When selected, it has an accent ring. A clip that is not recorded yet is
   striped, with an Outline edge, and says "Not recorded" where that fits. So is a clip whose gun cam is not recorded
   yet. One that cannot be shown is striped too, and says "Failed"; its name gives the reason.
+- **Intro and outro:** lower than the clips, under their name in small accent capitals, with an accent line between them
+  and the video. The rapid kills are one box, its pictures side by side and its black end black.
 - **Transition seam:** a 24px-wide button over the cut. Its name says the transition ("Transition into clip 4:
   a dissolve, picked by you").
 - **Playhead:** a range input, with `aria-valuetext` given as times.

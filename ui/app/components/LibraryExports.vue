@@ -79,7 +79,7 @@ const settings = computed<[string, string][]>(() => {
 const shots = computed(() => (made.value?.shots ?? picked.value.clips.map((id: string) => ({ id }))).map((s: any) => {
   const now = clip(s.id), c = now ?? (s.map ? s : null), cam = s.camera
   return {
-    now, title: c ? `${s.replay ? 'Replay: ' : ''}${kills(c)}, ${c.weapons.join(', ')}` : 'A clip from a match you have removed',
+    now, title: c ? `${s.part ? `${s.part === 'intro' ? 'Intro' : 'Outro'}: ` : s.replay ? 'Replay: ' : ''}${kills(c)}, ${c.weapons.join(', ')}` : 'A clip from a match you have removed',
     from: c && `${mapName(c.map)}, ${shortDate(c.date)}, round ${c.round}`,
     lines: s.at == null ? [] : [
       `At ${moment(s.at)} for ${s.seconds.toFixed(1)} seconds, ${moment(s.source[0])} to ${moment(s.source[1])} of the clip`,

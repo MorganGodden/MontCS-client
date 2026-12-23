@@ -86,7 +86,7 @@ def test_blend():
     rng = np.random.default_rng(4)
     raw = [np.repeat(rng.integers(40, 200, (edit.H * 3 // 2 // 20, edit.W // 20), np.uint8), 20, 0).repeat(20, 1).ravel() for _ in "ab"]
     a, b = map(edit.full_colour, raw)
-    assert np.abs(edit.put_back(raw[0], a).astype(int) - raw[0]).mean() < 1
+    assert np.abs(edit.put_back(a).astype(int) - raw[0]).mean() < 1
     mask = np.zeros((edit.H, edit.W), np.uint8)
     mask[470:530, 870:930] = 255
     for kind in moves.MOVES:
@@ -105,8 +105,7 @@ def test_blend():
 
 
 def test_callout():
-    """Big kill messages: they pop in at each kill; on vertical they land below the crosshair and fade out, on
-    landscape they lie over CS2's killfeed and stay."""
+    """Big kill messages: they pop in at each kill; on vertical they fade out, on landscape they stay."""
     shot = {"times": [0, 1, 1.5, 5], "emphasis": True}
     shown = lambda t: edit.callout(shot, t, True)
     assert shown(0.9) == (0, 1) and edit.callout({**shot, "emphasis": False}, 1.2, True) == (0, 1)
@@ -120,87 +119,144 @@ def test_callout():
               f"console.log(JSON.stringify({json.dumps(t)}.flatMap(t => [true, false].map(v => callout({json.dumps(shot)}, t, v)))))")
     got = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
     assert np.allclose(got, [edit.callout(shot, x, v) for x in t for v in (True, False)])
-    # a frame with one killfeed row in its strip: dark game, bright row
-    h = edit.H + 2 * edit.FEED_H
-    raw = np.full(h * edit.W * 3 // 2, 128, np.uint8)
-    luma = raw[:h * edit.W].reshape(h, edit.W)
-    luma[:edit.H] = 30
-    luma[edit.H:edit.H + 17, 880:1040] = 220  # 160 x 17 killfeed pixels in the middle of the strip
-    luma[edit.H + edit.FEED_H:] = 0
-    luma[edit.H + edit.FEED_H:edit.H + edit.FEED_H + 17, 880:1040] = 255
-    assert edit.with_callout(raw, 0, 1, False) is raw
-    for vertical in (False, True):
-        out = edit.with_callout(raw, 1, 1, vertical)
-        game = out[:h * edit.W].reshape(h, edit.W)[:edit.H]
-        ys, xs = np.nonzero(game > 125)
-        kind, zoom = ("vertical", 1080 / 608) if vertical else ("landscape", 1)
-        size = edit.CALLOUT_SIZE[kind] / zoom
-        assert abs(xs.mean() - edit.W / 2) < 2 if vertical else abs(xs.max() + 1 - edit.CALLOUT_RIGHT) < 3
-        assert abs(ys.min() - edit.CALLOUT_TOP[kind] / zoom) < 2
-        assert abs(np.ptp(xs) + 1 - 160 * size) < 3 and abs(np.ptp(ys) + 1 - 17 * size) < 3
-        assert np.array_equal(out[edit.H * edit.W:h * edit.W], raw[edit.H * edit.W:h * edit.W])  # the strips stay
-        if vertical:
-            assert xs.min() >= (edit.W - 608) // 2 and xs.max() < (edit.W + 608) // 2  # inside the vertical crop
+
+
+def feed_shot(**more):
+    """A clip with a kill of the player's at 1 s between two of others, and a second one, long, at 3 s."""
+    row = lambda at, own, width: {"from": at, "to": at + (8.2 if own else 5.7), "own": own, "width": width}
+    return {"times": [0, 1, 3, 12], "source": [0, 1, 3, 12], "length": 12, "emphasis": False, "baked": False,
+            "feed": [row(0.5, False, 300), row(1, True, 250), row(1.5, False, 320), row(3, True, 700)], **more}
+
+
+def test_feed_rows():
+    """Which killfeed rows show, where and how large, and the page's the same."""
+    shot, big = feed_shot(), feed_shot(emphasis=True)
+    shown = lambda *a: [i for i, *_ in edit.feed_rows(*a)]
+    assert [shown(shot, t, t, False) for t in (0.2, 0.6, 2, 3.5)] == [[], [0], [0, 1, 2], [0, 1, 2, 3]]
+    assert shown(shot, 3.5, 3.5, True) == [1, 3] and not edit.feed_rows(shot, 3.5, 3.5, True, False)  # vertical: only the player's own
+    assert shown(big, 0.6, 0.6, False) == [0] and shown(big, 2, 2, False) == [1]  # the big one takes over at the first kill
+    assert shown(big, 2, 2, True) == [1] and not shown(big, 2.8, 2.8, True) and shown(big, 2, 2, True, False) == [1]
+    baked = {**shot, "baked": True}
+    assert not shown(baked, 2, 2, False) and shown(baked, 2, 2, True) == [1] and shown({**big, "baked": True}, 2, 2, False) == [1]
+    for vertical, kind, wide in ((True, "vertical", 1080), (False, "landscape", 1920)):
+        for t in np.arange(0, 11.5, 0.05):
+            top, height = edit.feed_box(True, vertical)
+            for shot_, (top, height) in ((shot, edit.feed_box(False, vertical)), (big, edit.feed_box(True, vertical))):
+                rows = edit.feed_rows(shot_, t, t, vertical)
+                if shot_ is big and rows and not shot_["feed"][rows[0][0]]["own"]:
+                    top, height = edit.feed_box(False, vertical)
+                for (i, x, y, size, alpha), after in zip(rows, rows[1:] + [None]):
+                    assert 0 <= x and x + shot_["feed"][i]["width"] * size <= wide and 0 < alpha <= 1, (kind, t)
+                    assert top <= y and y + edit.killfeed.HEIGHT * size <= top + height, (kind, t, y)
+                    assert after is None or alpha < 1 or after[2] >= y + edit.killfeed.HEIGHT * size  # none over another
+    times = [round(t, 3) for t in np.arange(0, 11.5, 0.07)]
+    shots = [feed_shot(emphasis=e, baked=b) for e in (False, True) for b in (False, True)]
+    script = (f"import {{feedRows, feedBottom}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};"
+              f"const shots = {json.dumps(shots)}, times = {json.dumps(times)};"
+              "console.log(JSON.stringify(shots.flatMap(s => [true, false].flatMap(v => times.map(t => [feedRows(s, t, t, v), feedRows(s, t, t, v, false), feedBottom(s, t, v)])))))")
+    got = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    want = [(edit.feed_rows(s, t, t, v), edit.feed_rows(s, t, t, v, False), edit.feed_bottom(s, t, v)) for s in shots for v in (True, False) for t in times]
+    for (a, b, bottom), (c, d, low) in zip(got, want, strict=True):
+        assert bottom == low and len(a) == len(c) and len(b) == len(d) and np.allclose([*a, *b] or 0, [*c, *d] or 0)
 
 
 def test_hide_feed():
-    """Big kill messages replace CS2's killfeed: all of its rows go, while they are there, and nothing around them."""
-    found, = csdm.find_clips({"clutches": [], "kills": [kill(740, killer=MATE), kill(990, killer=MATE), kill(1000), kill(1050), kill(4000, killer=MATE)]}, ME)
-    shot = {"feed": csdm.feed(found)}
-    assert [round(b - a, 3) for a, b in shot["feed"]] == [csdm.FEED_LASTS, csdm.OWN_FEED_LASTS, csdm.OWN_FEED_LASTS]  # not those from just before and after the recording
-    at = csdm.seconds(found, 1000)
-    bottoms = [edit.feed_bottom(shot, at + d) for d in (-1, -0.1, 0.1, 1, 6, 9)]
-    assert bottoms == [0, 220, 254, 288, 254, 0] and edit.feed_bottom({}, 1) == 0
-    script = (f"import {{feedBottom}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};"
-              f"console.log(JSON.stringify({json.dumps([at + d for d in (-1, -0.1, 0.1, 1, 6, 9)])}.map(t => feedBottom({json.dumps(shot)}, t))))")
-    assert json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout) == bottoms
+    """What a recording's own killfeed is hidden behind: all of its rows go, while they have to, and nothing around them."""
+    bottoms = lambda shot, vertical: [edit.feed_bottom(shot, t, vertical) for t in (0.2, 0.6, 2, 3.5)]
+    assert bottoms(feed_shot(baked=True, emphasis=True), False) == [0, 0, 288, 322]  # from the first kill on
+    assert bottoms(feed_shot(baked=True), False) == [0] * 4 and bottoms(feed_shot(emphasis=True), False) == [0] * 4
+    assert bottoms(feed_shot(baked=True), True) == [0, 0, 0, 322]  # once a row reaches into the vertical crop
     raw = np.full(edit.W * edit.H * 3 // 2, 90, np.uint8)
     luma = raw[:edit.W * edit.H].reshape(edit.H, edit.W)
     luma[184:216, 1090:1642] = luma[218:250, 1200:1642] = 20
     assert edit.hide_feed(raw, 0) is raw and (edit.hide_feed(raw, 254) == 90).all()
-    assert (edit.hide_feed(raw, edit.feed_bottom({"feed": [[0, 1]] * 5}, 0)) == 90).sum() > 0.9 * raw.size  # five rows: as high as all above them
     luma[:170] = luma[260:] = np.arange(edit.W) % 200
     changed = np.argwhere(edit.hide_feed(raw, 254)[:edit.W * edit.H].reshape(edit.H, edit.W) != luma)
     assert changed[:, 0].min() >= 176 and changed[:, 0].max() < 254 and changed[:, 1].min() >= 1006 and changed[:, 1].max() < 1670
 
 
-def test_callout_replaces_killfeed():
-    """On vertical, a clip with big kill messages shows them instead of the small killfeed at the top, not as well."""
-    planes = [np.full((edit.H, edit.W), 90, np.uint8), *np.full((2, edit.H // 2, edit.W // 2), 128, np.uint8)]
-    planes[0][226:258, edit.FEED_RIGHT - 400:edit.FEED_RIGHT] = 30  # a dark row with a red outline
-    for y in (113, 128):
-        planes[2][y, edit.FEED_RIGHT // 2 - 200:edit.FEED_RIGHT // 2] = 200
-    planes[2][113:129, [edit.FEED_RIGHT // 2 - 200, edit.FEED_RIGHT // 2 - 1]] = 200
-    image = np.concatenate([p.ravel() for p in planes])
-    preset, frames = edit.preset_without("velocity", ["zoom", "shake", "flash"]), edit.source_frames
-    edit.source_frames = lambda shot, preset, first, last: (image for _ in range(last - first))
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            def seen(emphasis, t):
-                """Whether the row shows at the top, and large below the crosshair, t seconds after the kill."""
-                out, first = Path(tmp) / "shot.mp4", round((1 + t) * edit.OUT_FPS)
-                edit.render_shot({"times": [0, 1, 5], "emphasis": emphasis}, preset, first, first + 30, out, True)
-                raw = subprocess.run([csdm.FFMPEG, "-v", "error", "-i", str(out), "-frames:v", "1", "-pix_fmt", "gray",
-                                      "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
-                middle = np.frombuffer(raw, np.uint8).reshape(1920, 1080)[:, 400:680].mean(axis=1)
-                return tuple(bool(middle[y] < middle[900] - 30) for y in (edit.FEED_Y + 24, edit.CALLOUT_TOP["vertical"] + 29))
-            assert seen(False, 0.5) == (True, False)
-            assert seen(True, 0.5) == (False, True)
-            assert seen(True, edit.CALLOUT + 0.1) == (False, False)  # nor does it come back after them
-            # CS2's own killfeed is only hidden on landscape, and only while the big one is there
-            hidden, hide = [], edit.hide_feed
-            edit.hide_feed = lambda raw, bottom: hidden.append(bottom) or hide(raw, bottom)
-            shot = {"times": [0, 1, 5], "source": [0, 1, 5], "length": 5, "emphasis": True, "feed": [[0, 5]]}
+def test_open_steam():
+    """A closed Steam is opened once and waited for; one that does not sign in is said."""
+    names = ("steam_running", "STEAM", "subprocess", "time")
+    keep, opened, clock = {n: getattr(csdm, n) for n in names}, [], [0]
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "logs/connection_log.txt"
+        log.parent.mkdir()
+        log.write_text("[Logged On, 4, 3] last time\n")
+        signs_in = True
+
+        class Clock:
+            monotonic = staticmethod(lambda: clock[0])
+
+            @staticmethod
+            def sleep(seconds):
+                clock[0] += seconds
+                if signs_in and clock[0] == 5:
+                    log.write_text(log.read_text() + "[Logged On, 4, 3] now\n")
+
+        class Processes:
+            DEVNULL = None
+            Popen = staticmethod(lambda args, **_: opened.append(args))
+        try:
+            csdm.STEAM, csdm.subprocess, csdm.time = Path(tmp), Processes, Clock
+            csdm.steam_running = lambda: True
+            csdm.open_steam()
+            assert not opened
+            csdm.steam_running = lambda: bool(opened) and clock[0] >= 3
+            csdm.open_steam()
+            assert opened == [["steam", "-silent"]] and clock[0] == 5  # not on what the log had from last time
+            signs_in = False
+            opened.clear()
             try:
-                for picture, vertical, want in ((image, True, 0), (image, False, 2), (np.full_like(image, 128), False, 0)):
-                    hidden.clear()
-                    edit.source_frames = lambda shot, preset, first, last: (picture for _ in range(last - first))
-                    edit.render_shot(shot, preset, 90, 92, Path(tmp) / "shot.mp4", vertical)
-                    assert hidden == [220] * want, (vertical, hidden)
-            finally:
-                edit.hide_feed = hide
+                csdm.open_steam(wait=10)
+                raise AssertionError("nobody was told")
+            except csdm.Blocked:
+                pass
+        finally:
+            for n, value in keep.items():
+                setattr(csdm, n, value)
+
+
+def test_killfeed():
+    """The rows are drawn from the demo, kept, and land in the finished video where feed_rows() says, in both formats."""
+    icons, name, square = edit.killfeed.icon, edit.killfeed._fonts, edit.killfeed.Image.new("RGBA", (96, 96), "white")
+    here = edit.killfeed.ImageFont.truetype(Path(__file__).parent / "fonts/ChakraPetch-Bold.ttf", 60)
+    asked, frames = [], edit.source_frames
+    names = {"killerName": "Me", "victimName": "A very long name that never ends", "assisterName": ""}
+    kills = [kill(1000, **names), kill(1010, killer=MATE, **names), kill(1100, isHeadshot=1, isThroughSmoke=1, **names)]
+    found = csdm.find_clips({"clutches": [], "kills": [kill(700, killer=MATE), *kills, kill(4000, killer=MATE)]}, ME)
+    assert [k["tick"] for k in found[0]["feed"]] == [1000, 1010, 1100]  # not those from just before and after the recording
+    try:
+        edit.killfeed.icon = lambda path: asked.append(path) or square  # without CS2
+        edit.killfeed._fonts = lambda: [here]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "c"
+            rows = edit.killfeed.prepare(found[0], ME, out)
+            assert asked == ["icons/equipment/ak47"] * 2 + ["icons/equipment/ak47", "hud/deathnotice/smoke_kill", "hud/deathnotice/icon_headshot"]
+            assert [r["own"] for r in rows] == [True, False, True] and rows[2]["width"] > rows[0]["width"] == rows[1]["width"]
+            assert np.isclose(rows[0]["from"], csdm.seconds(found[0], 1000)) and rows[0]["to"] - rows[0]["from"] > rows[1]["to"] - rows[1]["from"]
+            assert edit.killfeed.prepare(found[0], ME, out) == rows and len(asked) == 5  # kept
+            art = edit.killfeed.pictures(str(out), 0)
+            assert art[0][3][62, 20] == 231 and art[1][3][62, 20] == 150 and art[0][3][62, round(rows[0]["width"] * 4) + 8] == 0
+
+            grey = np.concatenate([np.full(edit.W * edit.H, 120, np.uint8), np.full(edit.W * edit.H // 2, 128, np.uint8)])
+            edit.source_frames = lambda shot, preset, first, last, stop=None: (grey for _ in range(last - first))
+            plain = {**edit.preset_without("velocity", ["zoom", "shake", "flash"]), "color": "", "vignette": "", "sharpen": "", "glow": 0, "shine": 0, "clarity": 0}
+            for emphasis in (False, True):
+                shot = {"times": [0, 3, 5], "source": [0, 3, 5], "length": 5, "emphasis": emphasis, "baked": False, "feed": rows, "feed_art": str(out)}
+                for vertical in (False, True):
+                    first, video = round(3.5 * edit.OUT_FPS), Path(tmp) / "shot.mp4"
+                    edit.render_shot(shot, plain, first, first + 6, video, vertical)
+                    wide, high = (1080, 1920) if vertical else (1920, 1080)
+                    raw = subprocess.run([csdm.FFMPEG, "-v", "error", "-i", str(video), "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+                    ys, xs = np.nonzero(np.abs(np.frombuffer(raw, np.uint8).reshape(high, wide).astype(int) - np.frombuffer(raw, np.uint8)[0]) > 12)
+                    at = float(edit.remap(shot, plain, np.array([3.5]))[0])
+                    drawn = edit.feed_rows(shot, at, 3.5, vertical)
+                    assert len(drawn) == (1 if vertical or emphasis else 2)
+                    box = [min(x for _, x, *_ in drawn), drawn[0][2], max(x + rows[i]["width"] * z for i, x, _, z, _ in drawn), drawn[-1][2] + 31 * drawn[-1][3]]
+                    assert np.abs(np.array([xs.min(), ys.min(), xs.max() + 1, ys.max() + 1]) - box).max() <= 2.5, (emphasis, vertical, box)
     finally:
-        edit.source_frames = frames
+        edit.killfeed.icon, edit.killfeed._fonts, edit.source_frames = icons, name, frames
 
 
 def test_on_screen():
@@ -243,7 +299,7 @@ def test_renew():
     script = (f"import {{Preview}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};" + """
         const names = ['a.mp4', 'a.index.json', 'a.m4a', 'a-gun.png', 'b.mp4', 'b.index.json'], url = n => '/files/preview/' + n, closed = []
         const p = Object.assign(Object.create(Preview.prototype), {line: {}, loads: 0, prefetch() { this.loads++ }, views: [{shown: url('a-gun.png')}],
-          files: new Map(names.map(n => [url(n), {}])), clips: new Map(['a', 'b'].map(id => [id, {close: () => closed.push(id)}]))})
+          files: new Map(names.map(n => [url(n), {}])), clips: new Map(['a', 'b'].map(id => [id + ' 0', {id, close: () => closed.push(id)}]))})
         const left = () => [names.filter(n => p.files.has(url(n))).join(), closed.join(), p.loads, p.views[0].shown !== null], out = []
         for (const copies of [undefined, {'a.mp4': 1, 'a-gun.png': 1, 'b.mp4': 1}, {'a.mp4': 2, 'a-gun.png': 1}, {'a.mp4': 2, 'a-gun.png': 3, 'b.mp4': 2}]) { p.renew(copies); out.push(left()) }
         console.log(JSON.stringify(out))""")
@@ -253,55 +309,36 @@ def test_renew():
                    ["a.m4a", "a,b", 2, False]], out  # b was gone for a moment, and came back as another
 
 
-def test_killfeed():
-    planes = [np.full((edit.H, edit.W), 90, np.uint8), *np.full((2, edit.H // 2, edit.W // 2), 128, np.uint8)]
-
-    def plate(top, width, outline):
-        left = edit.FEED_RIGHT - width
-        planes[0][top:top + 32, left:edit.FEED_RIGHT] = 30
-        for y in (top // 2, top // 2 + 15):
-            planes[2][y, left // 2:edit.FEED_RIGHT // 2] = outline
-        planes[2][top // 2:top // 2 + 16, [left // 2, edit.FEED_RIGHT // 2 - 1]] = outline
-    plate(184, 300, 128)  # someone else's kill
-    plate(226, 400, 160)  # mine, faint outline, sliding between two positions
-    plate(262, 300, 200)  # mine
-    planes[2][150:167, 400:] = 200  # red damage flash further down
-    assert [bottom - top for top, bottom, _ in edit.find_kills(planes[2])] == [15, 15]
-    before = planes[0].copy()
-    image = np.concatenate([p.ravel() for p in planes])
-    lumas = lambda frame: frame[:edit.W * (edit.H + 2 * edit.FEED_H)].reshape(-1, edit.W)
-    luma = lumas(edit.with_killfeed(image, [], True))
-    strip, mask = luma[edit.H:edit.H + edit.FEED_H], luma[edit.H + edit.FEED_H:]
-    for row, width in ((0, 400), (1, 300)):
-        line = row * edit.FEED_STEP + 16
-        assert abs(int((mask[line] > 0).sum()) - width) <= 4 and strip[line][mask[line] > 0].max() == 30
-        assert abs(np.flatnonzero(mask[line]).mean() - edit.W / 2) < 3  # centred
-    assert mask[2 * edit.FEED_STEP:].max() == 0
-    assert luma[240][:(edit.W + 608) // 2].min() == 90 and luma[240][1400] == 30  # gone from the vertical crop only
-    whole, small = lumas(edit.with_killfeed(image, [], False)), lumas(edit.for_preview(image, []))
-    assert (whole[:edit.H] == before).all() and (small[:edit.H] == before).all()  # landscape shows all of every row
-    # the small copy has the vertical crop's version beside the killfeed rows, in two parts
-    x0, x1, y0, y1 = edit.REACH
-    side = lambda top: np.concatenate([small[top:top + 168, :x1 - x0], small[top:top + y1 - y0 - 168, 1400:1400 + x1 - x0]])
-    assert (np.where(side(edit.H + edit.FEED_H) > 0, side(edit.H), small[y0:y1, x0:x1]) == luma[y0:y1, x0:x1]).all()
-    assert (planes[0] == before).all()
-    whole = edit.find_kills(planes[2])
-    planes[2][[113, 128], 700:705] = 140  # the outline breaks off half way, over some backgrounds
-    assert edit.find_kills(planes[2]) == whole and whole[0][2] == (edit.FEED_RIGHT - 400) // 2
-    planes[2][113:129, (edit.FEED_RIGHT - 400) // 2] = 128  # only half of a row to be seen: none rather than a part
-    assert edit.find_kills(planes[2]) == whole[1:]
-    planes[2][:] = 128
-    plate(226, 400, 200)  # two of mine right below each other, with a soft line in between
-    plate(260, 400, 200)
-    planes[2][129, (edit.FEED_RIGHT - 400) // 2:edit.FEED_RIGHT // 2] = 149
-    assert len(edit.find_kills(planes[2])) == 2
-    # two long ones right below each other: neither is mirrored into the other's place on vertical
-    for plane, plain in zip(planes, (90, 128, 128)):
-        plane[:] = plain
-    plate(226, 500, 200)
-    plate(260, 430, 200)
-    luma = lumas(edit.with_killfeed(np.concatenate([p.ravel() for p in planes]), rows := [], True))
-    assert len(rows) == 2 and luma[:edit.H, :(edit.W + 608) // 2].min() == 90
+def test_decoders():
+    """The preview starts three decoders and keeps them running: WebKitGTK needs about 0.2 s to start or reset one."""
+    script = ("""
+        let made = 0, stopped = 0, decoded = 0, waiting = []
+        globalThis.EncodedVideoChunk = class { constructor(chunk) { Object.assign(this, chunk) } }
+        globalThis.VideoDecoder = class {
+          constructor({output}) { made++; this.output = output; this.state = 'unconfigured' }
+          configure() { this.state = 'configured' }
+          reset() { stopped++ }
+          close() { stopped++; this.state = 'closed' }
+          decode({timestamp}) { decoded++; waiting.push(() => this.output({timestamp, close() {}})) }
+        }
+        const arrive = () => { for (const f of waiting.splice(0)) f() }
+        """ + f"const {{Preview}} = await import({json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))});" + """
+        const p = new (class extends Preview { constructor() { globalThis.requestAnimationFrame = () => {}; super({}, {}) } })()
+        const index = {codec: 'x', description: [1], fps: 60, frames: Array.from({length: 600}, (_, i) => [i, 1, i % 10 === 0])}
+        const shot = (id, from) => ({id, length: 10, source: [from, from + 1], times: [0, 1], curve: [0, 1], speed: 'none', transition: ['none', 0]})
+        p.ready = new Set('abcdef')
+        for (const id of p.ready) { const [video, , frames] = p.clipFiles(id); p.files.set(video, {value: new Uint8Array(600)}); p.files.set(frames, {value: index}) }
+        const at = (s, n, more = false) => p.clip(s).at(n, more)?.[0] ?? null, out = []
+        for (const id of p.ready) { const s = shot(id, 0); at(s, 305); arrive(); out.push(at(s, 305)); p.drop(() => true) }  // clip after clip
+        const early = shot('a', 0), late = shot('a', 5)  // the same clip twice, both in use
+        for (const s of [early, late, early, late]) { at(s, s === early ? 14 : 412); arrive(); out.push(at(s, s === early ? 14 : 412)) }
+        decoded = 0; for (let n = 14; n < 500; n += 9) at(early, n)  // a drag, before any picture arrives: one request
+        out.push(decoded); arrive(); at(early, 500); arrive(); out.push(at(early, 500), decoded)
+        at(early, 501, true); arrive(); at(early, 501, true); arrive(); out.push(at(early, 520, true))  // playing: the next ones are there
+        console.log(JSON.stringify([out, made, stopped]))""")
+    out, made, stopped = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out[:10] == [305] * 6 + [14, 412] * 2 and (made, stopped) == (3, 0), (out, made, stopped)
+    assert out[10] <= 10 and out[11] == 500 and out[12] <= out[10] + 1 and out[13] == 520, out
 
 
 def test_hold():
@@ -363,10 +400,9 @@ def test_grade():
 
 
 def test_motion():
-    h = edit.H + 2 * edit.FEED_H  # with the killfeed strips below the game picture
-    luma = np.full((h, edit.W), 100, np.uint8)
-    luma[:edit.H, edit.W // 2 + 200:] = 180  # an edge 200 pixels right of the centre
-    raw = np.concatenate([luma.ravel(), np.full(h * edit.W // 2, 128, np.uint8)])
+    luma = np.full((edit.H, edit.W), 100, np.uint8)
+    luma[:, edit.W // 2 + 200:] = 180  # an edge 200 pixels right of the centre
+    raw = np.concatenate([luma.ravel(), np.full(edit.H * edit.W // 2, 128, np.uint8)])
     shot = {"times": [0, 1.0, 3]}  # a kill one second in
     velocity = edit.preset_without("velocity")
     assert edit.motion(raw, shot, velocity, 0, 59) is raw  # nothing moves before the kill
@@ -378,9 +414,18 @@ def test_motion():
     zoom = edit.motion(raw, shot, edit.preset_without("velocity", ["shake", "flash"]), 0, 60)
     row = zoom[edit.H // 2 * edit.W:][:edit.W].astype(int)
     edge = np.flatnonzero(row > 140)[0] - edit.W // 2
-    scale = 1 / (1 + velocity["zoom"])  # how much of the picture still fills the frame, at the kill
+    scale = 1 / (1 + edit.PUNCH * velocity["zoom"])  # how much of the picture still fills the frame, at the kill
     assert abs(edge - 200 / scale) < 1.5, edge
-    assert (zoom[edit.H * edit.W:h * edit.W] == raw[edit.H * edit.W:h * edit.W]).all()  # the strips stay put
+    harder = edit.motion(raw, {**shot, "hits": edit.hits([0, 5, 8], [5])}, edit.preset_without("velocity", ["shake", "flash"]), 0, 60)
+    edge = np.flatnonzero(harder[edit.H // 2 * edit.W:][:edit.W].astype(int) > 140)[0] - edit.W // 2
+    assert abs(edge - 200 * (1 + 1.5 * edit.PUNCH * velocity["zoom"])) < 1.5, edge  # a headshot
+    assert edit.hits([0, 1, 1.5, 3, 9], [1.05, 3]) == [1.5, 1, 1.5]  # one without a place of its own counts for the one before
+    # the page moves the picture the same
+    script = (f"import {{Preview}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};"
+              "console.log(JSON.stringify(Preview.prototype.move.call({line: {preset: {zoom: 0, shake: 10, flash: 0}}}, {times: [0, 1, 3], hits: [1.5]}, 1 + 1 / 60)))")
+    margin, dx, dy, _ = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    hit = 1.5 * np.exp(-0.1)
+    assert abs(margin - (1 - 1 / (1 + 2.4 * 20 / 1080 * hit)) / 2) < 1e-9 and max(abs(dx), abs(dy)) <= margin and abs(dx * 1920 - 20 * hit * np.sin(61 * 2.1)) < 1e-6
 
 
 def test_model_download():
@@ -407,7 +452,7 @@ def test_preview_index():
     """The page decodes preview files itself (WebCodecs): every frame must be found, in order, with its keyframes."""
     with tempfile.TemporaryDirectory() as tmp:
         clip = Path(tmp) / "p.mp4"
-        subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=960x710:60:d=1", *edit.ENCODE, "-preset", "p4",
+        subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=960x540:60:d=1", *edit.ENCODE, "-preset", "p4",
                         "-cq", "28", "-g", "10", "-bf", "0", "-movflags", "+faststart", str(clip)], check=True)  # as make_preview
         index = edit.preview_index(clip)
         frames, data = index["frames"], clip.read_bytes()
@@ -429,7 +474,50 @@ def test_render():
             subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", f"testsrc2=1920x1080:120:d={shot['length'] + 1}",
                             "-f", "lavfi", "-i", "sine=880", "-shortest", *edit.ENCODE, "-c:a", "aac", str(shot["clip"])],
                            check=True)
+        # with the montage before it, black from its last kill on, and an outro without a kill after it
+        first, last = line["shots"][0], line["shots"][-1]
+        start, end = first["times"][0], last["times"][-1]
+        first["transition"] = ("fade", 2)
+        extra = {"hold": 0, "drop": False, "parent": "x", "length": 4}
+        line["shots"] = [{**extra, "id": "x~flash", "part": "intro", "camera": None, "times": [start - 2, start - 1.9, start], "source": [1, 1.1, 3],
+                          "black": start - 1.5, "transition": None, "clip": first["clip"]}, *line["shots"],
+                         {**extra, "id": "x~outro", "part": "outro", "camera": {"shape": "whole", "angle": "away"}, "times": [end, end + 3], "source": [0, 3],
+                          "transition": ("fade", 24), "clip": last["clip"]}]
+        line.update(start=start - 2, end=end + 3)
         videos = edit.render(line, song, edit.preset_without("velocity"), edit.FORMATS, tmp, tmp / "out")
+        for video in videos:
+            light = lambda at: np.frombuffer(subprocess.run([csdm.FFMPEG, "-v", "error", "-ss", str(at), "-i", str(video), "-frames:v", "1", "-vf",
+                "scale=16:16,format=gray", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout, np.uint8).mean()
+            loud = lambda at: np.abs(edit.decode(video, 8000, 1, at, 0.1)).mean()  # the music comes in, and everything goes out
+            assert loud(0.15) > 0.002 and loud(0.8) < 0.6 * loud(1.7) and loud(line["end"] - line["start"] - 0.3) < 0.4 * loud(line["end"] - line["start"] - 2.3)
+            assert light(0) < 25 and light(0.35) > 40 and light(1.0) < 18 and light(1.8) < 18 and light(2.05) < 0.6 * light(2.35) and light(2.35) > 40 and light(line["end"] - line["start"] - 0.05) < 30
+        # the montage's gunshot comes in and stays quieter than the others
+        shots = [np.abs(edit.mix_audio({**line, "shots": [{**s, "part": None, "black": start - 1.5 if black else None} for s in line["shots"][:1]]}, song, edit.preset_without("velocity"))
+                        - edit.mix_audio({**line, "shots": [{**line["shots"][0], "times": [0, 1], "source": [0, 1], "part": None, "black": start - 1.5 if black else None}]}, song, edit.preset_without("velocity")))
+                 for black in (True, False)]
+        part = lambda a, b: [s[int(a * edit.SR):int(b * edit.SR)].max() for s in shots]
+        assert part(0.05, 0.1)[0] < 0.2 * part(0.05, 0.1)[1] and abs(part(0.32, 0.4)[0] / part(0.32, 0.4)[1] - edit.CUTS_LEVEL) < 0.02
+        # it has no music until it is black
+        music = np.abs(edit.mix_audio(line, song, {**edit.preset_without("velocity"), "shots": 0}))
+        assert music[:int(0.49 * edit.SR)].max() == 0 and music[int(0.7 * edit.SR):int(0.9 * edit.SR)].max() > 0.01
+        # an intro with a camera brings it in muffled and opens it up until the first clip: the high notes come later than the low ones
+        tones = tmp / "tones.wav"
+        subprocess.run([csdm.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=100:d=120", "-f", "lavfi", "-i", "sine=5000:d=120", "-filter_complex", "amix", str(tones)], check=True)
+        camera = {**line, "shots": [{k: v for k, v in line["shots"][0].items() if k != "black"}, *line["shots"][1:]]}
+        def tone(plan, hz, at):
+            bit = edit.mix_audio(plan, tones, {**edit.preset_without("velocity"), "shots": 0})[int(at * edit.SR):int((at + 0.1) * edit.SR), 0]
+            assert bit.dtype == np.float32
+            return np.abs(np.fft.rfft(bit))[hz // 10]
+        part = lambda hz, at: tone(camera, hz, at) / tone(camera, hz, 2.1)
+        assert part(5000, 0.5) < 0.03 and 0.04 < part(5000, 1) < 0.15 < part(5000, 1.5) < 0.6 and 0.4 < part(100, 1) < 0.65 < part(100, 1.5) < 0.9
+        # and an outro muffles it again until the end
+        gone = lambda hz, left: tone(line, hz, line["end"] - line["start"] - left) / tone(line, hz, 2.1)
+        assert gone(5000, 3.1) > 0.8 and 0.2 < gone(5000, 2) < 0.4 and gone(5000, 0.5) < 0.03 and gone(100, 0.5) > 0.7
+        assert tone(line, 5000, 1.7) > 0.5 * tone(line, 5000, 2.1)  # not after the rapid kills
+        # and its picture takes the whole intro to come up from black
+        camera["shots"] = [{**camera["shots"][0], "times": [start - 2, start], "source": [1, 3]}, *camera["shots"][1:]]
+        video, = edit.render(camera, song, edit.preset_without("velocity"), ["landscape"], tmp, tmp / "camera")
+        assert light(0) < 25 and light(0.5) < 0.6 * light(1.8) and light(1) < 0.8 * light(1.8)
         for video, size in zip(videos, ("1920,1080", "1080,1920")):
             found = subprocess.run([csdm.FFPROBE, "-v", "error", "-select_streams", "v", "-show_entries",
                                     "stream=width,height:format=duration", "-of", "csv=p=0", str(video)],
@@ -633,7 +721,7 @@ def test_keeping_looks():
     old = edit.check_look({k: v for k, v in mine.items() if k not in edit.ADDED})  # shared before there were these
     assert {k: old[k] for k in edit.ADDED} == edit.ADDED and old["zoom"] == 0.12
     for wrong in ({"name": "CINEMATIC"}, {"name": " "}, {"zoom": 0.5}, {"zoom": True}, {"glow": 2}, {"moves": ["cut"]}, {"moves": None}, {"killfeed": 1}, {"uses": 3}, {"cuts": []},
-                  {"cuts": ["portal"]}, {"cuts": ["cut", "cut"]}, {"cuts": [{}]}, {"speed": "warp"}, {"guncam": "drone"}):
+                  {"cuts": ["portal"]}, {"cuts": ["cut", "cut"]}, {"cuts": [{}]}, {"speed": "warp"}, {"guncam": "drone"}, {"intro": "bars"}, {"outro": "slow"}, {"intro": None}):
         try:
             edit.check_look({**mine, **wrong})
             raise AssertionError(f"kept {wrong!r}")
@@ -722,7 +810,7 @@ def test_video_follows_capture():
     clip = lambda i, captured: {**dict.fromkeys(app.PLAN_FIELDS, 0), "id": i, "used": False, "captured": captured}
     there = [clip("picked", True), clip("other kind", False)]
     app.library, app.songs = lambda: there, lambda: [{"id": "s", "name": "S", "uses": 0}]
-    app.find_song, app.read_beats = lambda s: s, lambda s: {"beats": [], "bars": [], "drop": 0}
+    app.find_song, app.read_beats = lambda s: s, lambda s: {"beats": [], "bars": [], "drop": 0, "peaks": [], "duration": 0}
 
     def answer(question):
         sent.append([c["id"] for c in question["clips"]])
@@ -822,6 +910,34 @@ def test_guncam():
     guncam.ANGLES["test"] = {**guncam.ANGLES["face"], "lead": 4}
     assert guncam.track(moving, 100, 120, "test")[0][1] == 104 + guncam.ANGLES["face"]["ahead"]
     del guncam.ANGLES["test"]
+    # the slow intro follows round a corner within half a body (16) of the way the player walked, and stays behind who stands still
+    spot = lambda x, y: {**moving[100], "x": x, "y": y}
+    corner = {t: spot(min(3 * t, 600), max(3 * t - 600, 0)) for t in range(1, 401)}
+    seen = guncam.trail(corner, 150, 330)
+    assert [t for t, *_ in seen] == list(range(150, 331))
+    assert all(min(abs(y), abs(x - 600)) < 16 and np.hypot(x - corner[t]["x"], y - corner[t]["y"]) > 75 for t, x, y, *_ in seen)
+    assert max(np.hypot(b[1] - a[1], b[2] - a[2]) for a, b in zip(seen, seen[1:])) < 6
+    assert all(abs(x + guncam.TRAIL) < 4 and abs(yaw_) < 1 for _, x, _, _, _, yaw_ in guncam.trail({t: spot(0, 0) for t in range(1, 401)}, 150, 330))
+    respawned = {t: spot(5000, 0) if t < 140 else spot(3 * (t - 140), 0) for t in range(1, 401)}
+    assert all(x < 1000 for _, x, *_ in guncam.trail(respawned, 150, 330)) and guncam.trail({}, 150, 330) == []
+    # the frozen fly-in starts where the player came from and looks at them; someone who stands still is flown at from behind
+    walk = {t: {**moving[100], "x": 4 * (t - 100)} for t in range(100, 200)}
+    for states, x in ((walk, 0), ({t: moving[100] for t in range(100, 200)}, -100)):
+        first, last, moves_ = guncam.fly(states, 100, 200)
+        goto = [float(v) for v in next(a["cmd"] for a in moves_ if a["cmd"].startswith("spec_goto")).split()[1:]]
+        assert 100 <= first < last <= 201 and x <= goto[0] < x + 20 and abs(goto[4]) < 1  # at most a tick closer than the line starts
+        # it arrives in their head, where that is by then, just as the pictures are full
+        go, stop = (next(a["tick"] for a in moves_ if a["cmd"] == c) for c in ("+forward", "-forward"))
+        there = states[stop]
+        head = [there["x"], there["y"], there["z"] + guncam.EYES - guncam.DUCK * bool(there["is ducking"])]
+        assert abs(guncam.flown(stop - go) - np.linalg.norm(np.subtract(head, goto[:3]))) < 0.1
+        fps = guncam.fly_fps({"start": first, "end": last})
+        assert 0 <= (stop - first - guncam.FLY_CUT) * fps / 64 - guncam.FLY_FRAMES < 1
+        placed, free = (max(a["tick"] for a in moves_ if a["cmd"].startswith("spec_goto")), next(a["tick"] for a in moves_ if a["cmd"] == "cl_demo_freecam 1"))
+        assert placed < free and moves_[-1]["cmd"] == "cl_demo_freecam 0"
+    assert guncam.fly({}, 100, 200) is None
+    long = {"start": 1000, "end": 2000, "kills": [1192, 1872]}  # the intro and outro cameras record only what they show
+    assert [guncam.film(long, a) for a in ("slow", "away", "victim", "orbit")] == [(1000, 1224), (1616, 2000), (1616, 2000), (1000, 2000)]
     shot = {"start": 10, "end": 20}
     assert csdm.clip_path("d", "p", shot) != csdm.clip_path("d", "p", {**shot, "cam": "rifle"})
     assert csdm.clip_path("d", "p", {**shot, "cam": "rifle"}).name == "d_p_10_20_rifle.mp4"
@@ -904,6 +1020,11 @@ def test_unprepared():
         assert not app.unprepared([whole, switch])  # joining needs the first-person recording too
         whole["clip"].touch()
         assert app.unprepared([whole, switch]) == [whole]
+        (Path(tmp) / "preview/x-face.mp4").touch()
+        later = (Path(tmp) / "preview/x-face.mp4").stat().st_mtime + 10
+        os.utime(whole["clip"], (later, later))  # first person recorded again: only what is joined from it is old
+        assert app.unprepared([whole, switch]) == [switch]
+        (Path(tmp) / "preview/x-face.mp4").unlink()
         (Path(tmp) / "xface_switch.mp4").unlink()
         assert app.unprepared([whole, switch]) == [whole, switch]  # exporting needs the joined recording too
         app.broken["x", "face"] = "why"
@@ -1071,17 +1192,21 @@ def test_record_again():
         for name in ("good", "goodrifle", "gone"):  # from before there were any settings
             (tmp / f"{name}.mp4").write_text("old")
             os.utime(tmp / f"{name}.mp4", (1000, 1000))
+            (tmp / f"{name}.json").write_text(json.dumps({"killfeed": False}))
 
         def record(_demo, _player, group, _progress, again=False):
             for s in group:
                 asked.append((s["id"], s["cam"], again))
                 if s["id"] != "gone":  # CS2 cannot play this one any more
                     app.clip_file(s).write_text("new")
-                    app.clip_file(s).with_suffix(".json").write_text(json.dumps(csdm.game_settings()))
+                    app.clip_file(s).with_suffix(".json").write_text(json.dumps({**csdm.game_settings(), "killfeed": False}))
         csdm.record = record
         post = lambda path, body: app.app.test_client().post(f"{path}?t={app.TOKEN}", json=body, headers={"Host": "127.0.0.1:5999"}).status_code
         try:
             assert [app.outdated(c) for c in there] == [[], [], []] and post("/again", {"ids": ["good"]}) == 400
+            (tmp / "gone.json").unlink()  # one from before edit.py drew the killfeed: it has CS2's own in its picture
+            assert [app.outdated(c) for c in there] == [[], [None], []]
+            (tmp / "gone.json").write_text(json.dumps({"killfeed": False}))
             assert post("/game", {"graphics": "max"}) == 400 and post("/game", game.DEFAULT | {"gun": "hidden"}) == 200
             assert [app.outdated(c) for c in there] == [[None], [None], []]  # the gun cam does not show that
             assert post("/game", game.DEFAULT | {"graphics": "max"}) == 200
