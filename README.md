@@ -93,7 +93,8 @@ MontCS has two, Velocity and Cinematic, tagged MontCS, and you can make your own
 
 The colour, light and detail are drawn by ffmpeg as a video is made, so changing them never needs a new recording:
 
-- **Zoom and shake:** as set for each kill, and 1.5 times that for a headshot (`motion` in `edit.py`, `move` in `preview.js`).
+- **Zoom and shake:** as set for each kill, and its HS slider times that for a headshot, ×1.5 unless you change it (`motion` in `edit.py`, `move` in `preview.js`).
+- **Sound:** Kill shots is how loud each kill's gunshot is, and a headshot's is its HS slider times that, ×1.2 unless you change it. Minimum is the least a clip is heard, also between its kills: 30% unless you change it. It runs as fast as the picture, and the intro and outro go without (`mix_audio` in `edit.py`, `play` in `preview.js`).
 - **Colour:** brightness, contrast, saturation, cool and warm, and faded blacks (`look_preset` on the server).
 - **Light:** glow (what is bright spills into the picture around it), shine (glints and reflections, whatever is brighter than around it, light up) and dark corners.
 - **Detail:** clarity (texture and depth), sharpening and motion blur.

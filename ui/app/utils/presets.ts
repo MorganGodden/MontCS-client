@@ -1,12 +1,12 @@
 // Presets (DESIGN.md, Presets): MontCS's two, from the engine (edit.py LOOKS, where a preset is called a look), and the
 // person's own, kept by usePresets. A preset is all a video is made with, but its length, its formats and how CS2 records. It is in
 // the units the server plans with (look_preset there): zoom is a share of the picture, shake pixels, flash, tone, fade,
-// glow, shine, corners, clarity, sharpen, blur (the shutter) and shots 0 to 1, contrast, saturation and gamma a factor.
+// glow, shine, corners, clarity, sharpen, blur (the shutter), shots and base (the least the game is heard) 0 to 1, contrast, saturation, gamma and the headshot ones a factor.
 // cuts are the ordinary transitions, moves the ones made from clips. The editor shows them as people read them.
 export type Preset = {
   name: string, speed: string, zoom: number, shake: number, flash: number, cuts: string[], drop: string, moves: string[], uses: number,
   guncam: string, contrast: number, saturation: number, gamma: number, tone: number, fade: number, glow: number,
-  shine: number, corners: number, clarity: number, sharpen: number, blur: number, shots: number, scope: boolean, killfeed: boolean, others: boolean, clans: boolean, intro: string, outro: string,
+  shine: number, corners: number, clarity: number, sharpen: number, blur: number, shots: number, zoom_headshot: number, shake_headshot: number, headshot: number, base: number, scope: boolean, killfeed: boolean, others: boolean, clans: boolean, intro: string, outro: string,
 }
 export type PresetKey = Exclude<keyof Preset, 'name'>
 
@@ -28,23 +28,25 @@ export const INTROS: [string, string][] = [['none', 'Off'], ['montage', 'Rapid k
 export const OUTROS: [string, string][] = [['none', 'Off'], ['you', 'You, then black'], ['victim', 'Last victim, you, then black']]
 
 /** Settings that presets shared, and videos made, before do not have yet (ADDED in edit.py). */
-const ADDED: Partial<Preset> = { gamma: 1, fade: 0, glow: 0, shine: 0, clarity: 0, moves: MOVES.map(m => m[0]), scope: true, killfeed: true, others: true, clans: true, intro: 'none', outro: 'none' }
+const ADDED: Partial<Preset> = { gamma: 1, fade: 0, glow: 0, shine: 0, clarity: 0, moves: MOVES.map(m => m[0]), scope: true, killfeed: true, others: true, clans: true, zoom_headshot: 1.5, shake_headshot: 1.5, headshot: 1.2, base: 0.3, intro: 'none', outro: 'none' }
 
 /** One setting in the editor. A range is shown as `scale` times the value, in steps of `step`; chips are any of the
- * options, `least` of them or more; a pair is one of two. */
+ * options, `least` of them or more; a pair is one of two. branch: a range that multiplies this one, on its own row under it. */
 export type Control = {
   id: PresetKey, label: string, kind: 'range' | 'select' | 'chips' | 'pair',
-  min?: number, max?: number, step?: number, scale?: number, around?: number, unit?: string, options?: [any, string][], least?: number,
+  min?: number, max?: number, step?: number, scale?: number, around?: number, unit?: string, options?: [any, string][], least?: number, branch?: Control,
 }
 const pct = (id: PresetKey, label: string, max = 100): Control => ({ id, label, kind: 'range', min: 0, max, step: 1, scale: 100, unit: '%' })
+const onHeadshots = (id: PresetKey, label: string): Control => ({ id, label: `${label} on headshots`, kind: 'range', min: 1, max: 2, step: 0.1, scale: 1, unit: '×' })
 /** The editor's groups: every setting of a preset. */
 export const GROUPS: [string, Control[]][] = [
   ['Time', [{ id: 'speed', label: 'Speed', kind: 'select', options: SPEEDS }]],
   ['On the kill', [
-    { id: 'zoom', label: 'Zoom', kind: 'range', min: 0, max: 30, step: 1, scale: 200, unit: '%' },
-    { id: 'shake', label: 'Shake', kind: 'range', min: 0, max: 40, step: 2, scale: 2, unit: ' px' },
+    { id: 'zoom', label: 'Zoom', kind: 'range', min: 0, max: 30, step: 1, scale: 200, unit: '%', branch: onHeadshots('zoom_headshot', 'Zoom') },
+    { id: 'shake', label: 'Shake', kind: 'range', min: 0, max: 40, step: 2, scale: 2, unit: ' px', branch: onHeadshots('shake_headshot', 'Shake') },
     pct('flash', 'White flash', 50),
-    { id: 'scope', label: 'Scope', kind: 'pair', options: [[true, 'On'], [false, 'Off']] }, pct('shots', 'Gunshots')]],
+    { id: 'scope', label: 'Scope', kind: 'pair', options: [[true, 'On'], [false, 'Off']] }]],
+  ['Sounds', [{ ...pct('shots', 'Kill shots'), branch: onHeadshots('headshot', 'Kill shots') }, pct('base', 'Minimum')]],
   ['Transitions', [
     { id: 'moves', label: 'From your clips', kind: 'chips', options: MOVES, least: 0 },
     { id: 'uses', label: 'Each of them', kind: 'pair', options: [[1, 'Once a video'], [2, 'Twice']] },
@@ -64,7 +66,7 @@ export const GROUPS: [string, Control[]][] = [
     { id: 'others', label: 'Others’ kills', kind: 'pair', options: [[true, 'On'], [false, 'Off']] },
     { id: 'clans', label: 'Clan tags', kind: 'pair', options: [[true, 'On'], [false, 'Off']] }]],
 ]
-export const CONTROLS = GROUPS.flatMap(g => g[1])
+export const CONTROLS = GROUPS.flatMap(g => g[1]).flatMap(c => c.branch ? [c, c.branch] : [c])
 /** Some of a setting's options with one more or less, in the order of the options; the same when that leaves too few. */
 export function toggled(c: Control, now: string[], value: string) {
   const next = c.options!.map(o => o[0]).filter(v => v === value ? !now.includes(v) : now.includes(v))
@@ -77,6 +79,7 @@ export function says(c: Control, preset: Preset): string {
   if (c.kind === 'range') {
     const shown = Math.round((v as number) * c.scale! * 10) / 10
     if (c.around != null) return shown === c.around ? '0%' : `${shown > c.around ? '+' : '−'}${Math.round(Math.abs(shown - c.around))}%`
+    if (c.unit === '×') return `×${shown.toFixed(1)}`
     return shown === 0 ? 'Off' : `${shown}${c.unit}`
   }
   if (c.kind === 'chips') {

@@ -27,6 +27,8 @@ export function exampleFor(focus: string | null, preset: Preset): { name: string
     switch (id) {
       case 'speed': return `speed-${preset.speed}`
       case 'shake': case 'shots': return `effect-${id}-on`
+      case 'shake_headshot': return 'effect-shake-on'
+      case 'headshot': return 'effect-shots-on'
       case 'blur': return 'effect-shutter-on'
       case 'cuts': case 'drop': return `cut-${option ?? (id === 'drop' ? preset.drop : preset.cuts.at(-1))}`
       case 'moves': return option || preset.moves.length ? `move-${option ?? preset.moves.at(-1)}` : 'cut-cut'

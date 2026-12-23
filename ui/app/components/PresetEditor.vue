@@ -34,7 +34,7 @@ const row = 'grid min-h-8 grid-cols-[116px_minmax(0,1fr)_58px] items-center gap-
         :content="{ side: 'top', align: 'center', sideOffset: 6, collisionPadding: 8, role: 'region', 'aria-label': `Example of ${c.label}` } as any" @update:open="peek(c, $event)"
       >
       <!-- over the row until a control in it is pointed at -->
-      <div :class="[row, focus?.split(':')[0] === c.id && 'bg-accented']" @mouseenter="over" @focusin="peek(c, true)" @focusout="peek(c, false)">
+      <div :class="[row, [c.id, c.branch?.id].includes(focus?.split(':')[0] as any) && 'bg-accented']" @mouseenter="over" @focusin="peek(c, true)" @focusout="peek(c, false)">
         <template v-if="c.kind === 'range'">
           <label :for="`preset-${c.id}`">{{ c.label }}</label>
           <input
@@ -42,6 +42,17 @@ const row = 'grid min-h-8 grid-cols-[116px_minmax(0,1fr)_58px] items-center gap-
             class="w-full accent-(--color-gold-400)" @input="slide(c, $event)" @focus="emit('focus', c.id); over($event)" @mouseenter="over"
           >
           <span aria-hidden="true" class="text-end font-mono text-xs text-highlighted tabular-nums">{{ says(c, preset) }}</span>
+          <template v-if="c.branch">
+            <span class="col-start-2 flex h-6 items-center gap-2">
+              <span aria-hidden="true" class="ms-1 -mt-5 h-5 w-3 shrink-0 rounded-bl-[5px] border-b border-l border-primary" />
+              <label :for="`preset-${c.branch.id}`" class="font-mono text-[11px] text-primary">HS</label>
+              <input
+                :id="`preset-${c.branch.id}`" type="range" :min="c.branch.min" :max="c.branch.max" :step="c.branch.step" :value="shown(c.branch)" :aria-label="`HS: ${c.branch.label}`"
+                :aria-valuetext="says(c.branch, preset)" :disabled="!preset[c.id]" class="h-3 w-full min-w-0 accent-(--color-gold-400)" @input="slide(c.branch, $event)" @focus="emit('focus', c.branch.id); over($event)" @mouseenter="over"
+              >
+            </span>
+            <span aria-hidden="true" class="text-end font-mono text-xs text-primary tabular-nums">{{ says(c.branch, preset) }}</span>
+          </template>
         </template>
         <template v-else-if="c.kind === 'select'">
           <label :for="`preset-${c.id}`">{{ c.label }}</label>

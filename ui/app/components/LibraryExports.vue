@@ -73,7 +73,7 @@ const facts = computed<[string, string][]>(() => {
 /** The preset as it was then: each setting, with the speed picked for this video. */
 const settings = computed<[string, string][]>(() => {
   const m = made.value
-  return m ? CONTROLS.map(c => [c.label, says(c, { ...m.look, speed: m.look.speed === 'none' ? 'none' : m.timing ?? m.look.speed })]) : []
+  return m ? CONTROLS.map(c => [c.label, says(c, { base: 0, headshot: 1, ...m.look, speed: m.look.speed === 'none' ? 'none' : m.timing ?? m.look.speed })]) : []
 })
 /** Its clips in order. A clip says what it was when the video was made, else what it is now. */
 const shots = computed(() => (made.value?.shots ?? picked.value.clips.map((id: string) => ({ id }))).map((s: any) => {

@@ -104,7 +104,7 @@ def loops():
 def rendered(preset, shown, kind, silence, tmp):
     """The loop as an export renders it, and where it starts in that file. An error says what is not recorded."""
     shots, start, end = shown
-    preset = {"others": 1, "clans": 1, **preset}  # the planner's presets do not know these
+    preset = {"others": 1, "clans": 1, "zoom_headshot": 1.5, "shake_headshot": 1.5, "headshot": 1, "base": 0, **preset}  # the planner's presets do not know these
     for s, after in zip(shots, [*shots[1:], None]):
         if preset.get("scope", 1):  # the planner's presets do not know this effect
             s["scopes"] = edit.scopes(s, preset, app.unscopes({**s["of"], "camera": s["camera"]}), after)

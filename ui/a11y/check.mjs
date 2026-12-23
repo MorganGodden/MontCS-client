@@ -109,8 +109,10 @@ try {
   await page.keyboard.press('Escape'); await page.waitForTimeout(300)
   const settings = page.getByRole('region', { name: 'Settings' })
   await step('the presets: one of MontCS\'s', () => page.getByRole('button', { name: 'Presets', exact: true }).click())
-  if (await settings.getByRole('slider', { name: 'Zoom' }).isEnabled()) { failed++; console.log('✗ one of MontCS\'s own presets can be changed') }
+  if (await settings.getByRole('slider', { name: 'Zoom', exact: true }).isEnabled()) { failed++; console.log('✗ one of MontCS\'s own presets can be changed') }
   await step('the presets: one of your own', () => page.getByRole('button', { name: 'New preset' }).click())
+  await step('the presets: zoom on headshots', () => settings.getByRole('slider', { name: 'HS: Zoom on headshots' }).fill('2'))
+  if (await settings.locator('#preset-zoom_headshot').getAttribute('aria-valuetext') !== '×2.0' || await settings.locator('#preset-zoom').inputValue() !== '18') { failed++; console.log('✗ a branch does not change on its own') }
   await step('the presets: glow', () => settings.getByRole('slider', { name: 'Glow' }).fill('60'))
   // what moves shows in a small popover over what is pointed at; what a picture can show (zoom) is on the still instead
   await settings.locator('label[for="preset-zoom"]').hover(); await page.waitForTimeout(600)
@@ -119,7 +121,7 @@ try {
   const pops = page.getByRole('region', { name: 'Example of Speed' }), select = await settings.getByLabel('Speed').boundingBox(), pop = await pops.boundingBox()
   if (!pop || pop.width > 300 || pop.y + pop.height > select.y + 2 || Math.abs(pop.x + pop.width / 2 - (select.x + select.width / 2)) > 4) { failed++; console.log('✗ the popover is not small and over the control pointed at', pop, select) }
   await page.mouse.move(5, 5); await pops.waitFor({ state: 'hidden', timeout: 3000 })
-  await settings.getByRole('slider', { name: 'Shake' }).focus()
+  await settings.getByRole('slider', { name: 'Shake', exact: true }).focus()
   await page.getByRole('region', { name: 'Example of Shake' }).waitFor({ timeout: 3000 })
   await settings.getByRole('slider', { name: 'Glow' }).focus()
   await page.getByRole('region', { name: 'Example of Shake' }).waitFor({ state: 'hidden', timeout: 3000 })
@@ -233,7 +235,7 @@ try {
   await open('ready', 'setup', { width: 960, height: 640 }); await check('the setup window: the preset')
   const next = () => page.getByRole('button', { name: /^Next: / }).click()
   await step('the setup window: your own preset', () => page.getByRole('radio', { name: /^Your own/ }).click())
-  await step('the setup window: your own preset, a setting picked', () => page.getByRole('slider', { name: 'Zoom' }).focus())
+  await step('the setup window: your own preset, a setting picked', () => page.getByRole('slider', { name: 'Zoom', exact: true }).focus())
   await step('the setup window: your own preset, with glow', () => page.getByRole('slider', { name: 'Glow' }).fill('40'))
   await step('the setup window: your own preset, a name MontCS keeps', () => page.getByLabel('Name', { exact: true }).fill('Cinematic'))
   await page.getByLabel('Name', { exact: true }).fill('My own')

@@ -35,7 +35,7 @@ def clips(ready=True, used=()):
              "weapons": ["AWP" if i == 0 else "AK-47"], "tags": ["wallbang"] if i == 0 else ["2x headshot"], "score": 4 - i,
              "used": i == 2, "file": f"s{i}.mp4", "reused": i == 1, "seconds": 6, "captured": False, "never": i == 1, "recorded": i != 1, "made": 1797000000, "outdated": False, "ready": False, "failed": False} for i in range(3)]
     return out
-REST = {"moves": ["portal", "dive", "radar", "flick", "gun", "burn"], "scope": True, "killfeed": True, "others": True, "clans": True, "intro": "none", "outro": "none"}  # of every preset
+REST = {"moves": ["portal", "dive", "radar", "flick", "gun", "burn"], "scope": True, "killfeed": True, "others": True, "clans": True, "zoom_headshot": 1.5, "shake_headshot": 1.5, "headshot": 1.2, "base": 0.3, "intro": "none", "outro": "none"}  # of every preset
 GAME = {"graphics": "mine", "gun": "mine", "dof": "off"}  # DEFAULT in game.py
 BASE = {
     "matches": [{"id": "m1", "map": "de_dust2", "date": "2026-12-10", "mode": "premier", "score": [13, 9], "seconds": 1900, "code": "CSGO-aaaaa"}], "songs": [{"id": "s1", "name": "Night Drive", "file": "s1.wav", "uses": 2},
@@ -86,7 +86,7 @@ PICTURE = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect wid
 start, end = SHOTS[0]["times"][0], SHOTS[-1]["times"][-1]
 DRAFT = {"song": "s1", "style": "velocity", "seconds": round(end - start, 2), "minimum": 61, "maximum": 90, "problem": "", "shots": SHOTS,
          "spare": ["s0", "s1"], "missing": 0, "record_seconds": 0, "hold": ["gun", "portal", "burn"],
-         "preset": {"timing": "snap", "shots": 0, "zoom": 0, "shake": 0, "flash": 0, "color": "", "vignette": "", "killfeed": True}}
+         "preset": {"timing": "snap", "shots": 0, "zoom_headshot": 1.5, "shake_headshot": 1.5, "headshot": 1.2, "base": 0, "zoom": 0, "shake": 0, "flash": 0, "color": "", "vignette": "", "killfeed": True}}
 RECORDING = {"id": 7, "kind": "start", "label": "Recording clips", "state": "running", "text": "Recording clip 3 of 7", "fraction": 0.42}
 SCENARIOS = {
     "first-run": dict(BASE, songs=[], matches=[], videos=[], clips=[]),

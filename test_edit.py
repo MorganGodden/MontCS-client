@@ -545,10 +545,13 @@ def test_motion():
     harder = edit.motion(raw, {**shot, "hits": edit.hits([0, 5, 8], [5])}, edit.preset_without("velocity", ["shake", "flash"]), 0, 60)
     edge = np.flatnonzero(harder[edit.H // 2 * edit.W:][:edit.W].astype(int) > 140)[0] - edit.W // 2
     assert abs(edge - 200 * (1 + 1.5 * edit.PUNCH * velocity["zoom"])) < 1.5, edge  # a headshot
-    assert edit.hits([0, 1, 1.5, 3, 9], [1.05, 3]) == [1.5, 1, 1.5]  # one without a place of its own counts for the one before
+    assert edit.hits([0, 1, 1.5, 3, 9], [1.05, 3]) == [True, False, True]  # one without a place of its own counts for the one before
+    # each has a multiplier of its own: the zoom's does not change the shake's
+    moved = lambda **own: edit.motion(raw, {**shot, "hits": [True] * (len(shot["times"]) - 2)}, {**edit.preset_without("velocity", ["zoom", "flash"]), **own}, 0, 61)
+    assert (moved() == moved(zoom_headshot=2)).all() and (moved() != moved(shake_headshot=2)).any()
     # the page moves the picture the same
     script = (f"import {{Preview}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};"
-              "console.log(JSON.stringify(Preview.prototype.move.call({line: {preset: {zoom: 0, shake: 10, flash: 0}}}, {times: [0, 1, 3], hits: [1.5]}, 1 + 1 / 60)))")
+              "console.log(JSON.stringify(Preview.prototype.move.call({line: {preset: {zoom: 0, shake: 10, flash: 0, zoom_headshot: 2, shake_headshot: 1.5}}}, {times: [0, 1, 3], hits: [true]}, 1 + 1 / 60)))")
     margin, dx, dy, _ = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
     hit = 1.5 * np.exp(-0.1)
     assert abs(margin - (1 - 1 / (1 + 2.4 * 20 / 1080 * hit)) / 2) < 1e-9 and max(abs(dx), abs(dy)) <= margin and abs(dx * 1920 - 20 * hit * np.sin(61 * 2.1)) < 1e-6
@@ -623,15 +626,25 @@ def test_render():
                  for black in (True, False)]
         part = lambda a, b: [s[int(a * edit.SR):int(b * edit.SR)].max() for s in shots]
         assert part(0.05, 0.1)[0] < 0.2 * part(0.05, 0.1)[1] and abs(part(0.32, 0.4)[0] / part(0.32, 0.4)[1] - edit.CUTS_LEVEL) < 0.02
+        # a headshot's gunshot is louder, and between the gunshots the clip is heard at the base level, whatever theirs is
+        one = {**line["shots"][1], "transition": None, "source": [0, 2, 4], "times": [start, start + 2, start + 4], "length": 5}
+        def game(hit=False, **own):
+            plan = {"shots": [{**one, "hits": [hit]}], "start": start, "end": start + 4}
+            own = {**edit.preset_without("velocity", ["speed"]), **own}
+            heard = edit.mix_audio(plan, song, own) - edit.mix_audio({**plan, "shots": [{**one, "times": [start, start + 4], "source": [0, 4]}]}, song, {**own, "base": 0})
+            return [np.abs(heard[int(a * edit.SR):int((a + 0.1) * edit.SR)]).max() for a in (0.5, 2, 3.5)]
+        full = game(shots=1, base=0)[1]
+        assert np.allclose(np.array(game(True, shots=0.4, headshot=2, base=0.1)) / full, [0.1, 0.8, 0.1], atol=0.01)
+        assert np.allclose(np.array(game(shots=0, base=0.1)) / full, 0.1, atol=0.01) and game(base=0)[0] == game(base=0)[2] == 0
         # it has no music until it is black
-        music = np.abs(edit.mix_audio(line, song, {**edit.preset_without("velocity"), "shots": 0}))
+        music = np.abs(edit.mix_audio(line, song, {**edit.preset_without("velocity"), "shots": 0, "base": 0}))
         assert music[:int(0.49 * edit.SR)].max() == 0 and music[int(0.7 * edit.SR):int(0.9 * edit.SR)].max() > 0.01
         # an intro with a camera brings it in muffled and opens it up until the first clip: the high notes come later than the low ones
         tones = tmp / "tones.wav"
         subprocess.run([csdm.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=100:d=120", "-f", "lavfi", "-i", "sine=5000:d=120", "-filter_complex", "amix", str(tones)], check=True)
         camera = {**line, "shots": [{k: v for k, v in line["shots"][0].items() if k != "black"}, *line["shots"][1:]]}
         def tone(plan, hz, at):
-            bit = edit.mix_audio(plan, tones, {**edit.preset_without("velocity"), "shots": 0})[int(at * edit.SR):int((at + 0.1) * edit.SR), 0]
+            bit = edit.mix_audio(plan, tones, {**edit.preset_without("velocity"), "shots": 0, "base": 0})[int(at * edit.SR):int((at + 0.1) * edit.SR), 0]
             assert bit.dtype == np.float32
             return np.abs(np.fft.rfft(bit))[hz // 10]
         part = lambda hz, at: tone(camera, hz, at) / tone(camera, hz, 2.1)
@@ -846,7 +859,7 @@ def test_keeping_looks():
     assert edit.check_look(mine)["name"] == "Night ops" and "filter" not in edit.check_look({**mine, "filter": "x"})
     old = edit.check_look({k: v for k, v in mine.items() if k not in edit.ADDED})  # shared before there were these
     assert {k: old[k] for k in edit.ADDED} == edit.ADDED and old["zoom"] == 0.12
-    for wrong in ({"name": "CINEMATIC"}, {"name": " "}, {"zoom": 0.5}, {"zoom": True}, {"glow": 2}, {"moves": ["cut"]}, {"moves": None}, {"killfeed": 1}, {"others": 1}, {"clans": None}, {"scope": 1}, {"uses": 3}, {"cuts": []},
+    for wrong in ({"name": "CINEMATIC"}, {"name": " "}, {"zoom": 0.5}, {"zoom": True}, {"glow": 2}, {"base": 2}, {"headshot": 2.1}, {"zoom_headshot": 0.9}, {"shake_headshot": True}, {"moves": ["cut"]}, {"moves": None}, {"killfeed": 1}, {"others": 1}, {"clans": None}, {"scope": 1}, {"uses": 3}, {"cuts": []},
                   {"cuts": ["portal"]}, {"cuts": ["cut", "cut"]}, {"cuts": [{}]}, {"speed": "warp"}, {"guncam": "drone"}, {"intro": "bars"}, {"outro": "slow"}, {"intro": None}):
         try:
             edit.check_look({**mine, **wrong})

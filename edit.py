@@ -55,14 +55,14 @@ PRESETS = {
         "timing": "snap", "shutter": 0.7,
         "zoom": 0.09, "flash": 0.22, "shake": 9, "scope": 1,
         "transitions": [("smoothleft", 16), ("fadewhite", 10), ("hblur", 16), ("smoothup", 16)],
-        "drop": ("fadewhite", 12), "repeat": 2, "shots": 0.55, "killfeed": 1, "others": 1, "clans": 1, "guncam": ("switch", "rifle"),
+        "drop": ("fadewhite", 12), "repeat": 2, "shots": 0.55, "zoom_headshot": 1.5, "shake_headshot": 1.5, "headshot": 1.2, "base": 0.3, "killfeed": 1, "others": 1, "clans": 1, "guncam": ("switch", "rifle"),
         "color": grade(1.08, 1.25, 1.06), "grade": [1.08, 1.25, 1.06, 0, 0], "sharpen": "unsharp=5:5:0.5",
         "glow": 0, "shine": 0, "clarity": 0, "vignette": "vignette=PI/7"},
     "cinematic": {
         "timing": "glide", "shutter": 0.5,
         "zoom": 0.035, "flash": 0, "shake": 0, "scope": 1,
         "transitions": [("fade", 2), ("fade", 2), ("fade", 24)],
-        "drop": ("fade", 2), "repeat": 1, "shots": 0.4, "killfeed": 1, "others": 1, "clans": 1, "guncam": ("replay", "rifle"),
+        "drop": ("fade", 2), "repeat": 1, "shots": 0.4, "zoom_headshot": 1.5, "shake_headshot": 1.5, "headshot": 1.2, "base": 0.3, "killfeed": 1, "others": 1, "clans": 1, "guncam": ("replay", "rifle"),
         "color": f"{grade(1.05, 0.88)},colorbalance=bs=0.04:rh=0.03:bh=-0.03", "grade": [1.05, 0.88, 1.0, 1, 0],
         "sharpen": "unsharp=5:5:0.3", "glow": 0, "shine": 0, "clarity": 0, "vignette": "vignette=PI/6"},
 }
@@ -71,7 +71,8 @@ PRESETS = {
 # In here and on the server a preset is a look, because what the planner makes of one is a preset already (PRESETS,
 # look_preset there). All a video is made with is in it, but its length, its formats and how CS2 records (game.py, capture.json).
 # The server does not know moves (the transitions made from clips that it uses), scope and killfeed (on vertical): they reach it
-# as effects switched off (look_off). Nor others (whether the killfeed has other people's kills) and clans (the clan tags in it): it is not told. zoom is a share of the picture, shake pixels, flash, tone, fade, glow, shine,
+# as effects switched off (look_off). Nor others (whether the killfeed has other people's kills) and clans (the clan tags in it): it is not told; nor
+# zoom_headshot, shake_headshot and headshot (how many times as strong the zoom, the shake and the gunshot of a headshot are) and base (the least a clip's own sound is heard, 0 to 1). zoom is a share of the picture, shake pixels, flash, tone, fade, glow, shine,
 # clarity, blur (the shutter), sharpen, corners (of a quarter turn of vignette angle) and shots 0 to 1; cuts and drop are ORDINARY names, uses how
 # many times a video may use each transition from clips, guncam a SHAPES name. A copy of Velocity looks as Velocity does.
 # Their names are theirs alone: no look of one's own takes one (reserved()), and they cannot be deleted.
@@ -79,16 +80,16 @@ LOOKS = {
     "velocity": {"name": "Velocity", "speed": "snap", "zoom": 0.09, "shake": 9, "flash": 0.22,
                  "cuts": ["slide", "white", "blur", "rise"], "drop": "white", "uses": 2, "guncam": "switch",
                  "contrast": 1.08, "saturation": 1.25, "gamma": 1.06, "tone": 0, "fade": 0, "glow": 0, "shine": 0,
-                 "corners": 4 / 7, "clarity": 0, "sharpen": 0.5, "blur": 0.7, "shots": 0.55,
+                 "corners": 4 / 7, "clarity": 0, "sharpen": 0.5, "blur": 0.7, "shots": 0.55, "zoom_headshot": 1.5, "shake_headshot": 1.5, "headshot": 1.2, "base": 0.3,
                  "moves": list(moves.MOVES), "scope": True, "killfeed": True, "others": True, "clans": True, "intro": "none", "outro": "none"},
     "cinematic": {"name": "Cinematic", "speed": "glide", "zoom": 0.035, "shake": 0, "flash": 0,
                   "cuts": ["cut", "dissolve"], "drop": "cut", "uses": 1, "guncam": "replay",
                   "contrast": 1.05, "saturation": 0.88, "gamma": 1.0, "tone": 1, "fade": 0, "glow": 0, "shine": 0,
-                  "corners": 2 / 3, "clarity": 0, "sharpen": 0.3, "blur": 0.5, "shots": 0.4,
+                  "corners": 2 / 3, "clarity": 0, "sharpen": 0.3, "blur": 0.5, "shots": 0.4, "zoom_headshot": 1.5, "shake_headshot": 1.5, "headshot": 1.2, "base": 0.3,
                   "moves": list(moves.MOVES), "scope": True, "killfeed": True, "others": True, "clans": True, "intro": "none", "outro": "none"},
 }
 LOOK_KEYS = {k for k in LOOKS["velocity"] if k != "name"}
-CLIENT_KEYS = {"moves", "scope", "killfeed", "others", "clans"}  # what the server does not know
+CLIENT_KEYS = {"moves", "scope", "killfeed", "others", "clans", "zoom_headshot", "shake_headshot", "headshot", "base"}  # what the server does not know
 # settings looks kept or shared before did not have yet
 ADDED = {"gamma": 1.0, "fade": 0, "glow": 0, "shine": 0, "clarity": 0, "intro": "none", "outro": "none", **{k: LOOKS["velocity"][k] for k in CLIENT_KEYS}}
 
@@ -113,7 +114,7 @@ ORDINARY = {"cut": CUT, "dissolve": ("fade", 24), "white": ("fadewhite", 10), "s
 FORMATS = ("landscape", "vertical")
 # What a look of one's own may hold: each number's range. The server checks the same (Look in its app.py).
 LOOK_RANGES = {"zoom": (0, 0.15), "shake": (0, 20), "flash": (0, 0.5), "contrast": (0.8, 1.3), "saturation": (0.5, 1.5),
-               "gamma": (0.8, 1.25), **dict.fromkeys(("tone", "fade", "glow", "shine", "corners", "clarity", "sharpen", "blur", "shots"), (0, 1))}
+               "gamma": (0.8, 1.25), **dict.fromkeys(("zoom_headshot", "shake_headshot", "headshot"), (1, 2)), **dict.fromkeys(("tone", "fade", "glow", "shine", "corners", "clarity", "sharpen", "blur", "shots", "base"), (0, 1))}
 MOST_LOOKS = 100
 
 
@@ -361,21 +362,21 @@ ENCODE = ["-c:v", "h264_nvenc", "-tune", "hq", "-rc", "vbr", "-b:v", "0", *COLOR
 
 
 def hits(source, headshots):
-    """How hard each kill of a shot zooms and shakes the picture. source: the shot's, headshots: of its clip, both in seconds."""
+    """Whether each kill of a shot is a headshot. source: the shot's, headshots: of its clip, both in seconds."""
     kills = source[1:-1]  # one too close to the kill before it has no place of its own, and counts for that one
-    return [HEADSHOT if any(k - 0.01 <= h < after - 0.01 for h in headshots) else 1 for k, after in zip(kills, [*kills[1:], np.inf])]
+    return [any(k - 0.01 <= h < after - 0.01 for h in headshots) for k, after in zip(kills, [*kills[1:], np.inf])]
 
 
 def kill_hits(shot):
-    """[(when, how hard)] for each kill of a shot."""
+    """[(when, whether a headshot)] for each kill of a shot."""
     kills = shot["times"][1:-1]
-    return list(zip(kills, shot.get("hits") or [1] * len(kills)))
+    return list(zip(kills, shot.get("hits") or [False] * len(kills)))
 
 
 # The zoom and shake of a preset are for one kill, at this many times what it stores (the page shows them like that, so
-# presets from before they were made stronger get stronger too). A headshot has 1.5 times as much of both.
-PUNCH, HEADSHOT = 2, 1.5
-MOST = 1.3 * HEADSHOT  # kills close together add up to this much
+# presets from before they were made stronger get stronger too). A headshot has zoom_headshot and shake_headshot times as much.
+PUNCH = 2
+MOST = 1.3  # kills close together add up to this many headshots, of at least 1.5 times
 
 
 def motion(raw, shot, preset, t0, k):
@@ -383,14 +384,15 @@ def motion(raw, shot, preset, t0, k):
     video. Done here, not in ffmpeg, because its
     perspective and eq filters are GPL-only. ui/app/utils/preview.js draws the same from the same numbers."""
     kills = [*shot.get("echo", []), *kill_hits(shot)]
-    hits, hard = np.round([float(t) - t0 for t, _ in kills], 4), np.array([w for _, w in kills])
+    hits, heads = np.round([float(t) - t0 for t, _ in kills], 4), np.array([h for _, h in kills], bool)
     now = k / OUT_FPS
     pulse = lambda rate, hard=np.ones(len(hits)): float((hard * np.exp(-rate * (now - hits)))[hits <= now].sum())
     if preset["zoom"] or preset["shake"]:
-        hit, shake = min(MOST, pulse(6, hard)), PUNCH * preset["shake"]
+        punch, shake = (PUNCH * preset[k] * min(MOST * max(preset[f"{k}_headshot"], 1.5), pulse(6, np.where(heads, preset[f"{k}_headshot"], 1)))
+                        for k in ("zoom", "shake"))
         # shaking needs a little zoom, or the picture edge would show; the shake fades with it, so it never gets there
-        zoom = (1 - 1 / (1 + max(PUNCH * preset["zoom"], 2.4 * shake / H) * hit)) / 2
-        dx, dy = (shake * hit * np.sin((k + 1) * f) for f in (2.1, 2.9))
+        zoom = (1 - 1 / (1 + max(punch, 2.4 * shake / H))) / 2
+        dx, dy = (shake * np.sin((k + 1) * f) for f in (2.1, 2.9))
         if max(W * zoom, abs(dx), abs(dy)) > 0.01:  # less would not move a pixel
             scale = 1 - 2 * zoom  # of the picture's part that fills the frame: an axis-aligned zoom, plus the shake
             raw = raw.copy()
@@ -709,8 +711,25 @@ def clear_from(timeline):
         return next(s["times"][0] for s in shots if s.get("part") != "intro")
 
 
+def base_sound(shot, preset, start, length):
+    """A clip's own sound at the preset's "base" level, as fast as its picture runs, and where it starts in the video, in
+    samples. It makes way for the gunshots, which play at their original speed. preview.js does the same."""
+    first, last = (int((t - start) * SR) for t in (shot["times"][0], shot["times"][-1]))
+    first, last = max(first, 0), min(last, length)
+    t = start + np.arange(first, last) / SR
+    at = np.clip(remap(shot, preset, t), 0, shot["length"]) if len(t) else t
+    if not len(at) or not len(sound := decode(shot["clip"], SR, 2, at[0], at[-1] - at[0] + 0.1)):
+        return first, np.zeros((0, 2), np.float32)
+    level = np.minimum(np.minimum(t - t[0], t[-1] - t) / 0.02, 1)  # no clicks at the cuts
+    for src, when in zip(shot["source"][1:-1], shot["times"][1:-1]):
+        since = t - when + min(src, 0.15)
+        level *= 1 - np.clip(np.minimum(since / 0.05, (0.75 - since) / 0.4), 0, 1)
+    where = (at - at[0]) * SR
+    return first, (np.stack([np.interp(where, np.arange(len(sound)), c) for c in sound.T], 1) * (level * preset["base"])[:, None]).astype(np.float32)
+
+
 def mix_audio(timeline, music_path, preset):
-    """Music, which fades in, plus each kill's gunshot at its original speed. The montage before a video has only its gunshots until it is black, and
+    """Music, which fades in, plus each kill's gunshot at its original speed, and the clips' own sound under it, but for the intro and outro. The montage before a video has only its gunshots until it is black, and
     the music of the other intros comes in muffled and opens up until the first clip. In an outro it gets muffled again."""
     start, seconds = timeline["start"], timeline["end"] - timeline["start"]
     begin = next((s["black"] for s in timeline["shots"] if s.get("black")), start)
@@ -731,7 +750,10 @@ def mix_audio(timeline, music_path, preset):
     mix[:len(song)] = song * 0.85 * np.clip((np.arange(len(song)) / SR - (begin - start)) / rise, 0, 1)[:, None]
     cuts = np.zeros_like(mix)
     for shot in timeline["shots"]:
-        for src, when in zip(shot["source"][1:-1], shot["times"][1:-1]):
+        if preset["base"] and not shot.get("part") and not shot.get("black"):
+            at, sound = base_sound(shot, preset, start, len(mix))
+            mix[at:at + len(sound)] += sound
+        for src, (when, head) in zip(shot["source"][1:-1], kill_hits(shot)):
             cut = max(src - 0.15, 0)
             sound = decode(shot["clip"], SR, 2, cut, 0.75).copy()
             ramp = np.minimum(np.linspace(0, len(sound) / SR / 0.05, len(sound)), 1)
@@ -739,7 +761,7 @@ def mix_audio(timeline, music_path, preset):
             at = int((when - (src - cut) - start) * SR)
             sound = sound[max(-at, 0):len(mix) - max(at, 0)]
             (cuts if when < begin else mix)[max(at, 0):max(at, 0) + len(sound)] += sound * (ramp * fade)[-len(sound) or None:, None][:len(sound)] \
-                * preset["shots"]
+                * max(preset["shots"] * (preset["headshot"] if head else 1), preset["base"])
     mix += cuts * CUTS_LEVEL * np.minimum(np.arange(len(mix)) / SR / CUTS_IN, 1)[:, None]
     return mix  # still float32, as render() hands it to ffmpeg
 

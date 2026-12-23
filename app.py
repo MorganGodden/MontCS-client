@@ -297,13 +297,13 @@ def choose(body):
         raise ValueError("Unknown preset")
     # a preset of the person's own, as the page's editor sets it; the server checks what it gets of it
     look = body.get("look")
-    settings = {"others": 1, "clans": 1}  # the killfeed's own settings, which the server does not know
+    settings = {k: edit.LOOKS[style or "velocity"][k] for k in ("others", "clans", "zoom_headshot", "shake_headshot", "headshot", "base")}  # which the server does not know
     if look is not None:
         if style:
             raise ValueError("Ask for one of MontCS's presets or one of your own, not both")
         look = edit.check_look(look)
         off = edit.look_off(look)
-        settings = {k: int(look[k]) for k in settings}
+        settings = {k: look[k] for k in settings}
         look = {k: v for k, v in look.items() if k not in {"name", *edit.CLIENT_KEYS}}
     if song:
         find_song(song)

@@ -158,12 +158,14 @@ setting of the finished video goes into the preset, never beside it.
   opens a field under it to paste one into; a code that cannot be read says so in Error, and one that can becomes one of
   the person's own.
 - **The preset editor** (`PresetEditor`) shows every setting in groups with a kicker legend and a rule: Time (speed), On
-  the kill (zoom, shake, white flash, scope, gunshots), Transitions (from your clips, how often each of them, the ordinary ones
+  the kill (zoom, shake, white flash, scope), Sounds (kill shots, minimum), Transitions (from your clips, how often each of them, the ordinary ones
   between them, into the drop), Start and end (intro, outro), Gun cam (on the drop), Colour (brightness, contrast, saturation, cool and warm, faded
   blacks), Light (glow, shine, dark corners), Detail (clarity, sharpening, motion blur), Killfeed
   (on vertical, others’ kills, clan tags). One row each, 116px for the label: a native range with its value in mono on the right, a native
   select, toggle buttons (`aria-pressed`; the last ordinary transition stays on; a line under the transitions from clips says when the speed
   rules most of them out), or a pair of radios.
+  Zoom, shake and kill shots each have a branch: a lower row under the slider, joined to it by an accent elbow, with HS and a
+  slider of how many times as strong a headshot has it (×1.0 to ×2.0). It is off while the slider above it is.
   Values read as people read them: "9%", "Off", "+8%", "14 px". Changes save as they are made; the name is a serif input
   with an accent underline.
 - **In the setup window its example** (`PresetExample`) is of the setting being changed, or the option of it ("moves:portal"), with a one-line

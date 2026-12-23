@@ -80,8 +80,8 @@ export function loudness(shots, t) {
 
 const FPS = 60, OVERRUN = 0.25  // as in edit.py
 const CUTS_IN = 0.3, CUTS_LEVEL = 0.35  // the picture comes up from black, at the start and after the montage, and the montage's gunshots come in; those together are about half as loud as another one. As in edit.py
-const PUNCH = 2, MOST = 1.95  // how strong the zoom and shake are, as in edit.py
-const killHits = shot => shot.times.slice(1, -1).map((k, i) => [k, shot.hits?.[i] ?? 1])
+const PUNCH = 2, MOST = 1.3  // how strong the zoom and shake are, as in edit.py
+const killHits = shot => shot.times.slice(1, -1).map((k, i) => [k, shot.hits?.[i] ?? false])
 const MUFFLE = 400, DULL = 2 / 3  // Hz the muffled music goes up to, as in edit.py; and how much of its height is left (measured on eight songs)
 const FADE_IN = 1, FADE_OUT = 2  // seconds the music comes in and everything goes out, as in edit.py
 const AHEAD = 24  // frames decoded past the one showing, so the next ones are ready in time even at burst speed
@@ -412,7 +412,7 @@ export class Preview {
 
   /** line: the /draft answer. ready: ids of clips that have preview files. */
   set(line, songUrl, ready) {
-    const before = JSON.stringify([this.line?.shots, this.line?.preset.shots, this.songUrl])
+    const before = JSON.stringify([this.line?.shots, this.line?.preset.shots, this.line?.preset.base, this.line?.preset.headshot, this.songUrl])
     Object.assign(this, {line, ready, songUrl})
     // a clip that is not ready any more is being made again from a new recording: its old picture goes
     for (const id of this.known ?? []) if (!ready.has(id)) {
@@ -424,7 +424,7 @@ export class Preview {
     this.end = line.shots.at(-1).times.at(-1)
     this.time = Math.min(this.time, this.end - this.start)
     this.prefetch()
-    if (this.playing && before !== JSON.stringify([line.shots, line.preset.shots, songUrl])) this.play()
+    if (this.playing && before !== JSON.stringify([line.shots, line.preset.shots, line.preset.base, line.preset.headshot, songUrl])) this.play()
     this.onTime(this.time)
   }
 
@@ -543,13 +543,31 @@ export class Preview {
     const from = this.start + this.time  // the first beat can be found a moment before the song starts
     add(this.file(this.songUrl).value, zero - Math.min(from, 0), Math.max(from, 0), this.end - Math.max(from, 0), 0.85, false, music)
     this.zero = origin; this.from = this.time
-    const {start} = this, level = this.line.preset.shots
-    if (level) for (const s of this.line.shots.filter(s => this.ready.has(s.id))) {
+    const {start} = this, {shots: level, base, headshot} = this.line.preset
+    // a clip's own sound, as fast as its picture runs, making way for its gunshots: as base_sound() in edit.py
+    const under = (sound, s) => {
+      const at = Math.max(s.times[0], start + this.from, start + audio.currentTime + 0.05 - origin), n = Math.floor((s.times.at(-1) - at) * FPS)
+      if (n < 3) return
+      const rates = new Float32Array(n + 1), levels = new Float32Array(n + 1), node = audio.createBufferSource(), gain = audio.createGain()
+      for (let k = 0; k <= n; k++) {
+        const t = at + k / FPS
+        rates[k] = Math.max((remap(s, t + 1 / FPS) - remap(s, t)) * FPS, 0)
+        levels[k] = k % n ? s.times.slice(1, -1).reduce((left, kill, i) => {
+          const since = t - kill + Math.min(s.source[i + 1], 0.15)
+          return left * (1 - Math.min(Math.max(Math.min(since / 0.05, (0.75 - since) / 0.4), 0), 1))
+        }, base) : 0  // no clicks at the cuts
+      }
+      const when = origin + at - start
+      node.buffer = sound; node.playbackRate.setValueCurveAtTime(rates, when, n / FPS); gain.gain.setValueCurveAtTime(levels, when, n / FPS)
+      node.connect(gain).connect(limiter); node.start(when, Math.max(remap(s, at), 0)); node.stop(when + n / FPS); this.nodes.push(node)
+    }
+    if (level || base) for (const s of this.line.shots.filter(s => this.ready.has(s.id))) {
       this.file(this.clipFiles(s.id)[1]).promise.then(sound => {
         if (id !== this.playId) return
+        if (base && !s.part && !s.black) under(sound, s)
         for (let i = 1; i < s.times.length - 1; i++) {
           const from = Math.max(s.source[i] - 0.15, 0), when = origin + s.times[i] - (s.source[i] - from) - start
-          if (when > audio.currentTime) add(sound, when, from, 0.75, level, true, s.times[i] < start + begin ? cuts : limiter)
+          if (when > audio.currentTime) add(sound, when, from, 0.75, Math.max(level * (s.hits?.[i - 1] ? headshot : 1), base), true, s.times[i] < start + begin ? cuts : limiter)
         }
       }).catch(() => {})
     }
@@ -600,12 +618,13 @@ export class Preview {
 
   /** As motion() in edit.py. */
   move(shot, t, earlier = []) {
-    const {zoom, flash} = this.line.preset, shake = PUNCH * this.line.preset.shake
+    const {preset} = this.line
     const kills = [...earlier, ...killHits(shot)].filter(([k]) => t >= k)
-    const pulse = (rate, hard) => kills.reduce((sum, [k, hit]) => sum + (hard ? hit : 1) * Math.exp(-rate * (t - k)), 0)
-    const hit = Math.min(MOST, pulse(6, true)), n = Math.round((t - shot.times[0]) * FPS)
-    return [(1 - 1 / (1 + Math.max(PUNCH * zoom, 2.4 * shake / 1080) * hit)) / 2, shake * hit * Math.sin(n * 2.1) / 1920,
-      shake * hit * Math.sin(n * 2.9) / 1080, flash * Math.min(1, pulse(14))]
+    const pulse = (rate, harder = 1) => kills.reduce((sum, [k, head]) => sum + (head ? harder : 1) * Math.exp(-rate * (t - k)), 0)
+    const [punch, shake] = ['zoom', 'shake'].map(k => PUNCH * preset[k] * Math.min(MOST * Math.max(preset[`${k}_headshot`], 1.5), pulse(6, preset[`${k}_headshot`])))
+    const n = Math.round((t - shot.times[0]) * FPS)
+    return [(1 - 1 / (1 + Math.max(punch, 2.4 * shake / 1080))) / 2, shake * Math.sin(n * 2.1) / 1920,
+      shake * Math.sin(n * 2.9) / 1080, preset.flash * Math.min(1, pulse(14))]
   }
 
   frame() {
