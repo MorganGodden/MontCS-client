@@ -55,14 +55,14 @@ PRESETS = {
         "timing": "snap", "shutter": 0.7,
         "zoom": 0.09, "flash": 0.22, "shake": 9, "scope": 1,
         "transitions": [("smoothleft", 16), ("fadewhite", 10), ("hblur", 16), ("smoothup", 16)],
-        "drop": ("fadewhite", 12), "repeat": 2, "shots": 0.55, "killfeed": 1, "guncam": ("switch", "rifle"),
+        "drop": ("fadewhite", 12), "repeat": 2, "shots": 0.55, "killfeed": 1, "others": 1, "clans": 1, "guncam": ("switch", "rifle"),
         "color": grade(1.08, 1.25, 1.06), "grade": [1.08, 1.25, 1.06, 0, 0], "sharpen": "unsharp=5:5:0.5",
         "glow": 0, "shine": 0, "clarity": 0, "vignette": "vignette=PI/7"},
     "cinematic": {
         "timing": "glide", "shutter": 0.5,
         "zoom": 0.035, "flash": 0, "shake": 0, "scope": 1,
         "transitions": [("fade", 2), ("fade", 2), ("fade", 24)],
-        "drop": ("fade", 2), "repeat": 1, "shots": 0.4, "killfeed": 1, "guncam": ("replay", "rifle"),
+        "drop": ("fade", 2), "repeat": 1, "shots": 0.4, "killfeed": 1, "others": 1, "clans": 1, "guncam": ("replay", "rifle"),
         "color": f"{grade(1.05, 0.88)},colorbalance=bs=0.04:rh=0.03:bh=-0.03", "grade": [1.05, 0.88, 1.0, 1, 0],
         "sharpen": "unsharp=5:5:0.3", "glow": 0, "shine": 0, "clarity": 0, "vignette": "vignette=PI/6"},
 }
@@ -71,7 +71,7 @@ PRESETS = {
 # In here and on the server a preset is a look, because what the planner makes of one is a preset already (PRESETS,
 # look_preset there). All a video is made with is in it, but its length, its formats and how CS2 records (game.py, capture.json).
 # The server does not know moves (the transitions made from clips that it uses), scope and killfeed (on vertical): they reach it
-# as effects switched off (look_off). zoom is a share of the picture, shake pixels, flash, tone, fade, glow, shine,
+# as effects switched off (look_off). Nor others (whether the killfeed has other people's kills) and clans (the clan tags in it): it is not told. zoom is a share of the picture, shake pixels, flash, tone, fade, glow, shine,
 # clarity, blur (the shutter), sharpen, corners (of a quarter turn of vignette angle) and shots 0 to 1; cuts and drop are ORDINARY names, uses how
 # many times a video may use each transition from clips, guncam a SHAPES name. A copy of Velocity looks as Velocity does.
 # Their names are theirs alone: no look of one's own takes one (reserved()), and they cannot be deleted.
@@ -80,15 +80,15 @@ LOOKS = {
                  "cuts": ["slide", "white", "blur", "rise"], "drop": "white", "uses": 2, "guncam": "switch",
                  "contrast": 1.08, "saturation": 1.25, "gamma": 1.06, "tone": 0, "fade": 0, "glow": 0, "shine": 0,
                  "corners": 4 / 7, "clarity": 0, "sharpen": 0.5, "blur": 0.7, "shots": 0.55,
-                 "moves": list(moves.MOVES), "scope": True, "killfeed": True, "intro": "none", "outro": "none"},
+                 "moves": list(moves.MOVES), "scope": True, "killfeed": True, "others": True, "clans": True, "intro": "none", "outro": "none"},
     "cinematic": {"name": "Cinematic", "speed": "glide", "zoom": 0.035, "shake": 0, "flash": 0,
                   "cuts": ["cut", "dissolve"], "drop": "cut", "uses": 1, "guncam": "replay",
                   "contrast": 1.05, "saturation": 0.88, "gamma": 1.0, "tone": 1, "fade": 0, "glow": 0, "shine": 0,
                   "corners": 2 / 3, "clarity": 0, "sharpen": 0.3, "blur": 0.5, "shots": 0.4,
-                  "moves": list(moves.MOVES), "scope": True, "killfeed": True, "intro": "none", "outro": "none"},
+                  "moves": list(moves.MOVES), "scope": True, "killfeed": True, "others": True, "clans": True, "intro": "none", "outro": "none"},
 }
 LOOK_KEYS = {k for k in LOOKS["velocity"] if k != "name"}
-CLIENT_KEYS = {"moves", "scope", "killfeed"}  # what the server does not know
+CLIENT_KEYS = {"moves", "scope", "killfeed", "others", "clans"}  # what the server does not know
 # settings looks kept or shared before did not have yet
 ADDED = {"gamma": 1.0, "fade": 0, "glow": 0, "shine": 0, "clarity": 0, "intro": "none", "outro": "none", **{k: LOOKS["velocity"][k] for k in CLIENT_KEYS}}
 
@@ -146,7 +146,7 @@ def check_look(look):
     some = lambda v, known: isinstance(v, list) and all(isinstance(x, str) and x in known for x in v) and len(set(v)) == len(v)
     if not (all(number(look[k], lo, hi) for k, (lo, hi) in LOOK_RANGES.items()) and look["speed"] in (*TIMINGS, "none")
             and some(look["cuts"], ORDINARY) and look["cuts"] and look["drop"] in ORDINARY and some(look["moves"], moves.MOVES)
-            and isinstance(look["killfeed"], bool) and isinstance(look["scope"], bool) and type(look["uses"]) is int and look["uses"] in (1, 2) and look["guncam"] in SHAPES
+            and all(isinstance(look[k], bool) for k in ("scope", "killfeed", "others", "clans")) and type(look["uses"]) is int and look["uses"] in (1, 2) and look["guncam"] in SHAPES
             and look["intro"] in INTROS and look["outro"] in OUTROS):
         raise ValueError(f"{name} has a setting MontCS cannot use.")
     return {k: look[k] for k in ("name", *sorted(LOOK_KEYS))}
@@ -417,13 +417,14 @@ def callout(shot, t, vertical):
     return smooth(gone / 0.06) * (1 - smooth((gone - CALLOUT + 0.3) / 0.3)) if vertical else 1.0, 1 + POP * (1 - smooth(gone / 0.2))
 
 
-def feed_rows(shot, at, t, vertical, small=True):
+def feed_rows(shot, at, t, vertical, small=True, others=True):
     """Which killfeed rows to draw at a second of a clip and music time t: [(row, x, y, output pixels per killfeed pixel,
-    how much it shows)]. small: whether vertical has the small killfeed. ui/app/utils/preview.js draws the same."""
+    how much it shows)]. small: whether vertical has the small killfeed.
+    others: whether it has other people's kills; the big one never does. ui/app/utils/preview.js draws the same."""
     rows = [(i, r) for i, r in enumerate(shot.get("feed", ())) if r["from"] <= at < r["to"]]
     own, kind = [(i, r) for i, r in rows if r["own"]], "vertical" if vertical else "landscape"
     big = bool(shot.get("emphasis") and own)
-    if big or vertical:
+    if big or not others:
         rows = own
     if big:
         shown, pop = callout(shot, t, vertical)
@@ -432,7 +433,7 @@ def feed_rows(shot, at, t, vertical, small=True):
         shown, size, top = float(small if vertical else not shot.get("baked")), FEED_SIZE if vertical else 1.0, FEED_Y if vertical else FEED_TOP
     if not rows or not shown:
         return []
-    size = min(size, FEED_MOST[kind] / max(r["width"] for r in shot["feed"] if r["own"] or not (big or vertical)))
+    size = min(size, FEED_MOST[kind] / max(r["width"] for r in shot["feed"] if r["own"] or others and not big))
     found, y = [], float(top)
     for i, r in rows[-FEED_ROWS:]:
         there = min(1.0, (r["to"] - at) / FEED_FADE)  # one that goes makes room for those below it
@@ -683,7 +684,7 @@ def render_shot(shot, preset, first, last, out, vertical, before=None):
             frame = motion(image, shot, preset, first / OUT_FPS, k)
             if height:
                 showing, *when = (before, k, stop) if k < swap and before else (shot, k)  # whose killfeed the frame has
-                rows = feed_rows(showing, moment(showing, *when), (first + k) / OUT_FPS, vertical, bool(preset["killfeed"]))
+                rows = feed_rows(showing, moment(showing, *when), (first + k) / OUT_FPS, vertical, bool(preset["killfeed"]), bool(preset["others"]))
                 frame = with_feed(frame, art_of.get(showing.get("feed_art")), rows, old_top if showing is before else top, height)
             writer.stdin.write(frame)
     finally:

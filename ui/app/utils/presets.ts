@@ -6,7 +6,7 @@
 export type Preset = {
   name: string, speed: string, zoom: number, shake: number, flash: number, cuts: string[], drop: string, moves: string[], uses: number,
   guncam: string, contrast: number, saturation: number, gamma: number, tone: number, fade: number, glow: number,
-  shine: number, corners: number, clarity: number, sharpen: number, blur: number, shots: number, scope: boolean, killfeed: boolean, intro: string, outro: string,
+  shine: number, corners: number, clarity: number, sharpen: number, blur: number, shots: number, scope: boolean, killfeed: boolean, others: boolean, clans: boolean, intro: string, outro: string,
 }
 export type PresetKey = Exclude<keyof Preset, 'name'>
 
@@ -28,7 +28,7 @@ export const INTROS: [string, string][] = [['none', 'Off'], ['montage', 'Rapid k
 export const OUTROS: [string, string][] = [['none', 'Off'], ['you', 'You, then black'], ['victim', 'Last victim, you, then black']]
 
 /** Settings that presets shared, and videos made, before do not have yet (ADDED in edit.py). */
-const ADDED: Partial<Preset> = { gamma: 1, fade: 0, glow: 0, shine: 0, clarity: 0, moves: MOVES.map(m => m[0]), scope: true, killfeed: true, intro: 'none', outro: 'none' }
+const ADDED: Partial<Preset> = { gamma: 1, fade: 0, glow: 0, shine: 0, clarity: 0, moves: MOVES.map(m => m[0]), scope: true, killfeed: true, others: true, clans: true, intro: 'none', outro: 'none' }
 
 /** One setting in the editor. A range is shown as `scale` times the value, in steps of `step`; chips are any of the
  * options, `least` of them or more; a pair is one of two. */
@@ -59,8 +59,10 @@ export const GROUPS: [string, Control[]][] = [
     pct('tone', 'Cool and warm'), pct('fade', 'Faded blacks')]],
   ['Light', [pct('glow', 'Glow'), pct('shine', 'Shine'), pct('corners', 'Dark corners')]],
   ['Detail', [pct('clarity', 'Clarity'), pct('sharpen', 'Sharpening'), pct('blur', 'Motion blur')]],
-  ['Vertical videos', [
-    { id: 'killfeed', label: 'Killfeed', kind: 'pair', options: [[true, 'On'], [false, 'Off']] }]],
+  ['Killfeed', [
+    { id: 'killfeed', label: 'On vertical', kind: 'pair', options: [[true, 'On'], [false, 'Off']] },
+    { id: 'others', label: 'Others’ kills', kind: 'pair', options: [[true, 'On'], [false, 'Off']] },
+    { id: 'clans', label: 'Clan tags', kind: 'pair', options: [[true, 'On'], [false, 'Off']] }]],
 ]
 export const CONTROLS = GROUPS.flatMap(g => g[1])
 /** Some of a setting's options with one more or less, in the order of the options; the same when that leaves too few. */
@@ -103,8 +105,8 @@ export function withEffect(effect: string, ...from: (Preset | undefined)[]): Par
   return Object.fromEntries(keys.map(k => [k, has ? JSON.parse(JSON.stringify(has[k])) : 0.5]))
 }
 
-/** A preset that does nothing to a clip: the before of one. */
-export const plain = (preset: Preset): Preset => ({ ...preset, ...Object.assign({}, ...Object.keys(OFF).map(withoutEffect)) })
+/** A preset that does nothing to a clip, with CS2's own killfeed: the before of one. */
+export const plain = (preset: Preset): Preset => ({ ...preset, others: true, clans: true, ...Object.assign({}, ...Object.keys(OFF).map(withoutEffect)) })
 
 /** A preset in one line, for lists. */
 export function summary(p: Preset): string {

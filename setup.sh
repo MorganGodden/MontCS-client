@@ -35,5 +35,9 @@ if [ "$(cat vendor/ffmpeg/.build 2>/dev/null)" != "$FFMPEG_BUILD" ]; then
   echo "$FFMPEG_BUILD" > vendor/ffmpeg/.build
 fi
 
+# reads the players' clan tags from a demo
+cargo build --release --locked --manifest-path clans/Cargo.toml --target-dir build/clans
+mkdir -p vendor/clans && cp build/clans/release/montcs-clans vendor/clans/
+
 (cd ui && npm ci && npm run build)
 echo "Done. Start with: npm --prefix ui exec -- tauri dev"

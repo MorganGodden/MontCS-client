@@ -111,7 +111,7 @@ const SHOWS: Record<string, { says: string, side?: boolean }> = {
   shine: { says: 'Glints and reflections light up, right of the line. Even walls and skies stay as they are.', side: true },
   clarity: { says: 'More texture and depth, right of the line.', side: true },
   vignette: { says: 'The corners darken, so the eye stays in the middle.' },
-  killfeed: { says: 'Your kills show at the top, where a vertical crop would cut them off.' },
+  killfeed: { says: 'The killfeed shows at the top, where a vertical crop would cut them off.' },
 }
 const groups = computed(() => EFFECT_GROUPS.map(([legend, ids]) => [legend, ids.filter(e => state.value?.effects[e])] as const).filter(g => g[1].length))
 const isOn = (effect: string) => Boolean(preset.value && hasEffect(effect, preset.value))
@@ -411,7 +411,7 @@ const box = 'size-[15px] shrink-0 accent-(--color-gold-400)'
 
       <figure v-if="figure" class="m-0 flex min-h-0 min-w-0 flex-col items-center justify-center px-7 py-5 max-[860px]:px-5">
         <div class="max-w-full" :style="{ width: exampleWidth }">
-          <PresetExample v-if="ready && (at === 'preset' || figure.name === 'still')" :name="figure.name" :caption="figure.caption.slice(0, -1)" :preset="preset!" />
+          <PresetExample v-if="ready && (at === 'preset' || figure.name === 'still')" :name="figure.name" :caption="figure.caption.slice(0, -1)" :preset="preset!" :close="at === 'preset' && isFeed(focus)" />
           <ExampleVideo v-else-if="ready" :name="figure.name" :label="`Example: ${figure.caption}`" @progress="progress = $event" />
         </div>
         <figcaption class="mt-3 flex max-w-full min-w-0 items-baseline gap-3" :style="{ width: exampleWidth }">

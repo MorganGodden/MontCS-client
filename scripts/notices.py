@@ -53,6 +53,7 @@ def main():
         f"Build: https://github.com/BtbN/FFmpeg-Builds\n\n" + need(ROOT / "vendor/ffmpeg/LICENSE.txt"),
         "CS Demo Manager (vendor/csdm), MIT\n\n" + need(ROOT / "licenses/cs-demo-manager.txt"),
         "CS Demo Analyzer (vendor/csdm/resources/static/csda), MIT\n\n" + need(ROOT / "licenses/cs-demo-analyzer.txt"),
+        "source2-demo (in vendor/clans), MIT\n\n" + need(ROOT / "licenses/source2-demo.txt"),
         "CS Demo Manager is built on Electron and Chromium; their licences ship with it in "
         "vendor/csdm/LICENSE.electron.txt and vendor/csdm/LICENSES.chromium.html.",
         "Model weights, downloaded on first use:\n"

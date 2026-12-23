@@ -6,6 +6,7 @@ of them with "game": about a minute each. Not while MontCS records.
 
 A transition that clip does not offer comes out of, or between, the next best clips that do; it says which. What none
 can show is left out and said: the page has a card for it."""
+import json
 import shutil
 import subprocess
 import sys
@@ -21,7 +22,6 @@ import app  # noqa: E402
 import csdm  # noqa: E402
 import edit  # noqa: E402
 import game  # noqa: E402
-import killfeed  # noqa: E402
 import moves  # noqa: E402
 from montcs_server.planner import edit as planner  # noqa: E402
 
@@ -104,17 +104,19 @@ def loops():
 def rendered(preset, shown, kind, silence, tmp):
     """The loop as an export renders it, and where it starts in that file. An error says what is not recorded."""
     shots, start, end = shown
+    preset = {"others": 1, "clans": 1, **preset}  # the planner's presets do not know these
     for s, after in zip(shots, [*shots[1:], None]):
         if preset.get("scope", 1):  # the planner's presets do not know this effect
             s["scopes"] = edit.scopes(s, preset, app.unscopes({**s["of"], "camera": s["camera"]}), after)
         s["clip"], s["art"] = app.footage({**s["of"], "camera": s["camera"]})[0], app.PREVIEW / s["of"]["id"]
-        s.update(feed=killfeed.prepare(s["of"], csdm.steam_id(), app.PREVIEW / s["of"]["id"]), feed_art=str(s["art"]),
-                 baked=any(csdm.baked(p) for p in (app.filmed({**s["of"], "camera": s["camera"]}) if s["camera"] else [s["clip"]])))
+        s["feed"], s["feed_art"] = app.feed(s["of"], preset["clans"])
+        s.update(baked=any(csdm.baked(p) for p in (app.filmed({**s["of"], "camera": s["camera"]}) if s["camera"] else [s["clip"]])))
         if not s["clip"].exists():
             raise FileNotFoundError(f"{s['clip'].name} is not recorded")
     tmp.mkdir()
+    # at least as long as the sound takes to fade out
     first = shots[0]["times"][0] - BEFORE  # all of it, cut later: mix_audio() needs every gunshot inside the video
-    video, = edit.render({"shots": shots, "start": first, "end": shots[-1]["times"][-1] + AFTER}, silence, preset, [kind], tmp, tmp / "video")
+    video, = edit.render({"shots": shots, "start": first, "end": max(shots[-1]["times"][-1] + AFTER, first + edit.FADE_OUT)}, silence, preset, [kind], tmp, tmp / "video")
     return video, f"{start - first:.4f}", f"{end - start:.4f}"
 
 
@@ -159,7 +161,7 @@ def make(name, preset, shown, kind, silence):
 # Most effects last a moment, or change every pixel a little: in a clip at full speed, under all the others, nobody sees
 # them. Each is shown alone, on the clip without any effect, in the way that brings it out. The effect itself is always
 # as strong as in an export of Velocity, or at half strength where Velocity has none.
-FLASH = KILLS[-1] + 0.02  # a moment with a muzzle flash, its light on the gun, sky and deep shadows
+FLASH = KILLS[-1] + 0.06  # a moment with a muzzle flash, its light on the gun, sky and deep shadows
 
 def held(moment, seconds, hit, rate=0):
     """The clip standing still at this moment (or running at `rate` times real time), with a "kill" after `hit` seconds."""
@@ -177,7 +179,7 @@ def unscoping():
                      "transition": None, "camera": None, "of": c, "held": True}], times[0], times[-1]
 
 
-SHARP = "crop=48:54:1236:790,scale=672:756:flags=neighbor,"  # the sticker on the gun, much larger: it changes single pixels
+SHARP = "crop=48:54:1152:712,scale=672:756:flags=neighbor,"  # the sticker on the gun, much larger: it changes single pixels
 GOLD = "0xdcb866"
 ZOOMED = 1 + planner.preset_without("velocity")["zoom"]
 # lines that stay put over a still, to see the picture move against: the part a zoom fills the picture with, and a cross
@@ -187,7 +189,7 @@ CROSS = f",drawbox=x=319:y=0:w=2:h=360:color=white:t=fill,drawbox=x=0:y=179:w=64
 
 def pairs():
     """name: (what to show, format, how many times slower, the part of the picture, the way to show it, lines over it)."""
-    settled = KILLS[1] + 0.2  # the second kill, once its muzzle flash is gone
+    settled = KILLS[1] + 0.13  # the second kill, once its muzzle flash is gone and before the next shot
     whole = alone(planner.preset_without("velocity"))
     return {
         "zoom": (held(settled, 0.55, 0.06), "landscape", 5, "", stacked, FRAME),
@@ -231,6 +233,22 @@ def heard(part, slow, length, tmp, _):
     return ["-i", tmp / "0.png", "-i", tmp / "1.png", "-filter_complex", f"{graph};[h0][h1]vstack[v]", "-map", "[v]", "-map", "1:a", "-c:a", "aac"]
 
 
+def still():
+    """What the preset editor draws a preset on (PresetStill.vue): a picture, and the killfeed's rows at that moment, with
+    clan tags and without."""
+    source = app.footage({**CLIP, "camera": None})[0]
+    ffmpeg("-ss", FLASH, "-i", source, "-frames:v", 1, "-q:v", 2, app.EXAMPLES / "still.jpg")
+    if csdm.baked(source):  # rows over CS2's own would show both
+        (app.EXAMPLES / "still.json").unlink(missing_ok=True)
+        return print("still: without the killfeed settings, record this clip again for them", flush=True)
+    rows = {}
+    for name, clans in (("plain", False), ("clans", True)):
+        rows[name], art = app.feed(CLIP, clans)
+        shutil.copyfile(f"{art}-feed.png", app.EXAMPLES / f"still-{name}.png")
+    (app.EXAMPLES / "still.json").write_text(json.dumps({"at": FLASH, **rows}))
+    print("still", flush=True)
+
+
 def pair(effect, shown, kind, slow, part, way, lines, silence):
     if not shown:
         return f"pair-{effect}: left out, no clip offers it"
@@ -264,6 +282,7 @@ def film(names):
     kill = clip["kills"][0]
     shot = {"start": kill - 96, "end": kill + 96, "kills": [kill], "victims": clip["victims"][:1]}
     states, = csdm.positions(clip["demo"], [shot])
+    csdm.open_steam()
     for name in names:
         settings = game.DEFAULT | GAMES[name]
         csdm._record_batch(clip["demo"], me, [shot], {id(shot): game.actions(settings, shot, states, me)}, settings=settings)
@@ -287,9 +306,8 @@ if __name__ == "__main__":
     print(f"ui/app/utils/speed.ts draws its curve for KILLS = {np.round(KILLS, 3).tolist()}, END = {END:g}", flush=True)
     if games := [n for n in GAMES if f"game-{n}" in sys.argv[1:] or "game" in sys.argv[1:]]:
         film(games)
-    if not sys.argv[1:] or "still" in sys.argv[1:]:  # what the look editor draws a look on (LookStill.vue)
-        ffmpeg("-ss", FLASH, "-i", app.footage({**CLIP, "camera": None})[0], "-frames:v", 1, "-vf", "scale=-2:720:flags=lanczos", "-q:v", 2, app.EXAMPLES / "still.jpg")
-        print("still", flush=True)
+    if not sys.argv[1:] or "still" in sys.argv[1:]:
+        still()
     wanted = {n: loop for n, loop in loops().items() if not sys.argv[1:] or n in sys.argv[1:]}
     with tempfile.TemporaryDirectory(dir=app.DATA) as tmp, ThreadPoolExecutor(2) as pool:
         silence = Path(tmp) / "silence.wav"  # no song: only the gunshots are heard

@@ -38,7 +38,7 @@ TORCH=$ENGINE/_internal/torch
 find $TORCH/bin -mindepth 1 ! -name torch_shm_manager -delete
 rm -rf $TORCH/test $TORCH/lib/libjitbackend_test.so $TORCH/lib/libtorchbind_test.so
 mkdir -p $ENGINE/vendor/ffmpeg/bin
-cp -a vendor/csdm $ENGINE/vendor/
+cp -a vendor/csdm vendor/clans $ENGINE/vendor/
 cp -a vendor/ffmpeg/bin/ffmpeg vendor/ffmpeg/bin/ffprobe $ENGINE/vendor/ffmpeg/bin/  # not ffplay: never used
 cp -a vendor/ffmpeg/LICENSE.txt vendor/ffmpeg/.build $ENGINE/vendor/ffmpeg/
 cp THIRD_PARTY_NOTICES.txt $ENGINE/

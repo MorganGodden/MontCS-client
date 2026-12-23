@@ -17,8 +17,8 @@ export function callout(shot, t, vertical) {
 
 /** Which killfeed rows to draw at a second of a clip and song time t, as [row, x, y, output pixels per killfeed pixel, how
  * much it shows]: feed_rows() in edit.py. */
-export function feedRows(shot, at, t, vertical, small = true) {
-  const all = shot?.feed ?? [], big = Boolean(shot?.emphasis && all.some(r => r.own && r.from <= at && at < r.to)), mine = big || vertical
+export function feedRows(shot, at, t, vertical, small = true, others = true) {
+  const all = shot?.feed ?? [], big = Boolean(shot?.emphasis && all.some(r => r.own && r.from <= at && at < r.to)), mine = big || !others
   const rows = all.map((r, i) => [i, r]).filter(([, r]) => r.from <= at && at < r.to && (r.own || !mine)).slice(-5)
   const [shown, pop] = big ? callout(shot, t, vertical) : [vertical ? Number(small) : Number(!shot?.baked), 1]
   if (!rows.length || !shown) return []
@@ -695,7 +695,7 @@ export class Preview {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     if (light) { view.light.end({glow, shine, clarity, sharpen, vignette}); gl.useProgram(view.program) }
     const unit = name !== 'none' && progress < 0.5 ? 0 : 1, shot = active[unit]  // in a transition, the clip there is more of
-    if (shot && held[unit] === shot.id) this.feed(view, shot, feedRows(shot, shown[unit], t, view.vertical, preset.killfeed), lit)
+    if (shot && held[unit] === shot.id) this.feed(view, shot, feedRows(shot, shown[unit], t, view.vertical, preset.killfeed, preset.others), lit)
   }
 
   /** The killfeed rows of feedRows(), over what is drawn already. */

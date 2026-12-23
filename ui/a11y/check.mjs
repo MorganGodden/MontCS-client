@@ -123,12 +123,12 @@ try {
   await page.getByRole('region', { name: 'Example of Shake' }).waitFor({ timeout: 3000 })
   await settings.getByRole('slider', { name: 'Glow' }).focus()
   await page.getByRole('region', { name: 'Example of Shake' }).waitFor({ state: 'hidden', timeout: 3000 })
-  const shown = page.locator('figure'), flip = shown.getByRole('button', { name: 'Show before' }), drawing = () => shown.locator('canvas').evaluate(c => c.toDataURL())
+  const shown = page.locator('figure'), flip = shown.getByRole('button', { name: 'Show before' }), drawing = () => shown.locator('canvas').first().evaluate(c => c.toDataURL())
   const after = await drawing()
   await step('the presets: the example before', () => flip.click())
   if (await flip.getAttribute('aria-pressed') !== 'true' || !(await shown.getByText('BEFORE').isVisible())) { failed++; console.log('✗ a click on the example does not show the before') }
   // the stand-in engine has no examples; with real ones, the still is there to compare
-  if (await shown.locator('canvas').isVisible() && await drawing() === after) { failed++; console.log('✗ the example looks the same before') }
+  if (await shown.locator('canvas').first().isVisible() && await drawing() === after) { failed++; console.log('✗ the example looks the same before') }
   await flip.click()
   if (await flip.getAttribute('aria-pressed') !== 'false') { failed++; console.log('✗ another click does not bring the after back') }
   await flip.click(); await page.mouse.move(5, 5)
@@ -137,7 +137,9 @@ try {
   await settings.getByLabel('Speed').selectOption('none')
   await settings.getByText('With no speed changes, only Map flight can be used.').waitFor({ timeout: 3000 })
   await step('the presets: no speed changes', () => settings.getByRole('button', { name: 'Map flight' }).scrollIntoViewIfNeeded())
-  await step('the presets: the killfeed on vertical', () => settings.getByRole('radiogroup', { name: 'Killfeed' }).getByRole('radio', { name: 'Off', exact: true }).check())
+  await step('the presets: the killfeed on vertical', () => settings.getByRole('radiogroup', { name: 'On vertical' }).getByRole('radio', { name: 'Off', exact: true }).check())
+  await step('the presets: no clan tags', () => settings.getByRole('radiogroup', { name: 'Clan tags' }).getByRole('radio', { name: 'Off', exact: true }).check())
+  await settings.getByRole('radiogroup', { name: 'Others’ kills' }).getByRole('radio', { name: 'Off', exact: true }).check()
   const name = page.getByLabel('Name of this preset')
   await step('the presets: a name MontCS keeps', async () => { await name.fill('velocity'); await name.press('Enter') })
   await name.fill('')  // what is typed stays as typed, also while it cannot be kept
@@ -152,7 +154,7 @@ try {
   await page.getByRole('button', { name: 'Cancel' }).click()
   const [drawn] = await Promise.all([page.waitForRequest(/\/draft/), page.getByRole('button', { name: 'Use in this video' }).click()])
   const asked = drawn.postDataJSON()
-  if (asked.formats.join() !== 'vertical' || asked.look?.name !== 'Night' || asked.look.moves.includes('radar') || asked.look.killfeed || asked.look.glow !== 0.6) { failed++; console.log('✗ the video is not asked for with the preset picked') }
+  if (asked.formats.join() !== 'vertical' || asked.look?.name !== 'Night' || asked.look.moves.includes('radar') || asked.look.killfeed || asked.look.others || asked.look.clans || asked.look.glow !== 0.6) { failed++; console.log('✗ the video is not asked for with the preset picked') }
   await step('the preset word\'s choices, with a preset of your own', async () => {
     await page.getByRole('button', { name: 'Back to your video' }).click()
     await page.locator('aside p button[aria-label*="the preset"]').click()

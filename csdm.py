@@ -23,6 +23,7 @@ ENGINE = [sys.executable] if FROZEN else [sys.executable, str(ROOT / "app.py")] 
 CSDM = ROOT / "vendor/csdm/csdm"
 ANALYSER = ROOT / "vendor/csdm/resources/static/csda"  # what CS Demo Manager reads demos with
 # The LGPL build setup.sh downloads, so the app never depends on GPL-only parts; PATH's only when it is missing.
+CLANS = ROOT / "vendor/clans/montcs-clans"  # clans/: reads the players' clan tags
 FFMPEG, FFPROBE = (str(f) if (f := ROOT / "vendor/ffmpeg/bin" / name).exists() else name for name in ("ffmpeg", "ffprobe"))
 STEAM = Path.home() / ".local/share/Steam"
 BACKUP = DATA / "cfg-backup"
@@ -331,6 +332,21 @@ def download_latest(folder, known):
                            + " / ".join(lines[-2:])) from None
     # the .info file is written last, so it marks a complete download
     return sorted(d for d in folder.glob("*.dem") if Path(f"{d}.info").exists()), failed
+
+
+def clans(demo):
+    """The clan tag of each player in a demo who has one, by Steam ID. CS Demo Manager only says one for a whole team,
+    which not every player in it has. Read once, about a second, and kept beside the demo."""
+    kept = DATA / f"demos/{demo}.clans"
+    if not kept.exists():
+        try:
+            found = subprocess.run([CLANS, DATA / f"demos/{demo}.dem"], capture_output=True, check=True).stdout.decode(errors="replace")
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise RuntimeError("The players' clan tags could not be read from the demo. Switch Clan tags off in your preset to go on without them.") from error
+        part = kept.with_suffix(".clans.part")
+        part.write_text(json.dumps(dict(line.split("\t", 1) for line in found.splitlines())))
+        part.replace(kept)
+    return json.loads(kept.read_text())
 
 
 def seconds(clip, tick):

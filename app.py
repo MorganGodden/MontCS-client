@@ -297,11 +297,13 @@ def choose(body):
         raise ValueError("Unknown preset")
     # a preset of the person's own, as the page's editor sets it; the server checks what it gets of it
     look = body.get("look")
+    settings = {"others": 1, "clans": 1}  # the killfeed's own settings, which the server does not know
     if look is not None:
         if style:
             raise ValueError("Ask for one of MontCS's presets or one of your own, not both")
         look = edit.check_look(look)
         off = edit.look_off(look)
+        settings = {k: int(look[k]) for k in settings}
         look = {k: v for k, v in look.items() if k not in {"name", *edit.CLIENT_KEYS}}
     if song:
         find_song(song)
@@ -334,7 +336,7 @@ def choose(body):
     # one per shot: a replay is its clip again, with the camera it is filmed from
     best["clips"] = [{**best["usable"][s["parent"] or s["id"]], "camera": s["camera"], "parent": s["parent"]}
                      for s in best["line"]["shots"]] if best["line"] else []
-    best["preset"]["scope"] = int("scope" not in off)
+    best["preset"].update(settings, scope=int("scope" not in off))
     shots = best["line"]["shots"] if best["line"] else []
     edit.replace_zoom(shots)
     for shot, clip, after in zip(shots, best["clips"], [*shots[1:], None]):
@@ -345,16 +347,22 @@ def choose(body):
         # the flight into the player's head is a frozen moment, before any kill
         angle = shot["camera"] and shot["camera"]["angle"]
         try:
-            shot["feed"] = [] if angle == "fly" else killfeed.prepare(clip, csdm.steam_id(), PREVIEW / clip["id"])
+            shot["feed"], shot["feed_art"] = ([], "") if angle == "fly" else feed(clip, best["preset"]["clans"])
         except RuntimeError as error:
             raise ValueError(str(error)) from error
-        shot["feed_art"], shot["baked"] = str(PREVIEW / clip["id"]), any(csdm.baked(p) for p in (filmed(clip) if angle else [clip["clip"]]))
+        shot["baked"] = any(csdm.baked(p) for p in (filmed(clip) if angle else [clip["clip"]]))
         if shot.get("part") and shot["camera"]:  # its recording starts later than the clip the server planned with
             later = (guncam.film(clip, shot["camera"]["angle"])[0] - clip["start"]) / csdm.TICK
             shot.update(source=[t - later for t in shot["source"]], length=shot["length"] - later,
                         feed=[{**r, "from": r["from"] - later, "to": r["to"] - later} for r in shot["feed"]])
     best["problem"] = problem(body, best, usable, all_songs)
     return best
+
+
+def feed(clip, clans):
+    """A clip's killfeed rows, with the players' clan tags or without, and where their pictures are (killfeed.prepare())."""
+    out = PREVIEW / f"{clip['id']}{'-clans' if clans else ''}"
+    return killfeed.prepare(clip, csdm.steam_id(), out, csdm.clans(clip["demo"]) if clans else {}), str(out)
 
 
 def problem(body, best, usable, all_songs):
@@ -632,7 +640,7 @@ def show_draft():
     # video: the small copies to play, none until they are made. failed: why they never will be
     shots = [{k: s[k] for k in ("id", "times", "source", "length", "drop", "transition", "camera", "parent")}
              | {"part": s.get("part"), "black": s.get("black"), "curve": edit.curve(s, best["preset"]), "steps": s.get("steps"), "radar": s.get("radar"), "hold": s.get("hold", 0),
-                "emphasis": s["emphasis"], "feed": s["feed"], "scopes": s["scopes"], "baked": s["baked"], "feedArt": f"/files/preview/{c['id']}-feed.png", "hits": s["hits"], "unrecorded": bool(to_record([c])), "failed": why_broken(c), "outdated": looks_old(c),
+                "emphasis": s["emphasis"], "feed": s["feed"], "scopes": s["scopes"], "baked": s["baked"], "feedArt": f"/files/preview/{Path(s['feed_art']).name}-feed.png", "hits": s["hits"], "unrecorded": bool(to_record([c])), "failed": why_broken(c), "outdated": looks_old(c),
                 "video": stem if not why_broken(c) and not (c["camera"] and unprepared([c]))
                          and fresh(PREVIEW / f"{(stem := footage(c)[1])}.mp4", footage(c)[0]) else None}
              for s, c in zip(best["line"]["shots"], best["clips"])] if best["line"] else []
@@ -718,7 +726,7 @@ def fetch_matches(progress):
 def remove_demo(demo):
     if demo not in {f.stem for f in DEMOS.glob("*.dem")}:
         abort(404)
-    for f in (DEMOS / f"{demo}.dem", DEMOS / f"{demo}.dem.info", DATA / f"analysis/{demo}.json"):
+    for f in (DEMOS / f"{demo}.dem", DEMOS / f"{demo}.dem.info", DEMOS / f"{demo}.clans", DATA / f"analysis/{demo}.json"):
         f.unlink(missing_ok=True)
     return jsonify(ok=True)
 

@@ -136,7 +136,7 @@ const tag = 'rounded-[2px] px-1.5 font-mono text-[10px] leading-4 font-medium tr
 
       <figure class="m-0 flex min-h-0 min-w-0 flex-col justify-center px-8 py-6 max-[1100px]:px-4">
         <div class="mx-auto w-full" :style="{ maxWidth: 'calc((100dvh - 260px) * 16 / 9)' }">
-          <PresetExample name="still" :caption="caption" :preset="preset" />
+          <PresetExample name="still" :caption="caption" :preset="preset" :close="isFeed(focus)" />
           <figcaption class="mt-3 font-serif text-lg leading-snug text-default italic">{{ caption }}.</figcaption>
         </div>
       </figure>

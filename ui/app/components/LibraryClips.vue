@@ -134,7 +134,7 @@ const facts = computed<[string, string][]>(() => {
         <UButton v-else @click="picking = true">Change the clips to capture</UButton>
       </div>
       <div v-if="picked.outdated" class="mb-5 grid justify-items-start gap-2.5 border-l-2 border-warning ps-3.5">
-        <p class="text-sm text-highlighted">This clip was recorded with other game settings than the ones you have now, or while CS2 still drew the killfeed into the picture.</p>
+        <p class="text-sm text-highlighted">This clip was recorded with other game settings than the ones you have now, or while CS2 still drew the killfeed into the picture. In 16:9 that killfeed stays as it is, whatever your preset says.</p>
         <UButton :disabled="recordingAgain" @click="recordAgain([picked])">Record it again</UButton>
       </div>
       <LibraryFacts :rows="facts">

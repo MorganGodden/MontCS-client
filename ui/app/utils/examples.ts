@@ -1,7 +1,7 @@
 // The example loops the setup window and the preset editor play, by name: data/examples/<name>.mp4 with its first picture,
 // <name>.jpg (ExampleVideo), or, for pair- and move-, one image with all its pictures, <name>.webp (ExampleLoop).
 // Each is a few seconds of one sample clip, 16:9, rendered by MontCS itself with one thing changed, so it shows what
-// an export does; still.jpg is one untouched picture of it, which PresetStill draws a preset on. scripts/examples.py makes them; the README lists them all (EXAMPLES below).
+// an export does; still.jpg is one untouched picture of it, which PresetStill draws a preset and the killfeed (still.json) on. scripts/examples.py makes them; the README lists them all (EXAMPLES below).
 import { CONTROLS, CUTS, says, type Preset } from '~/utils/presets'
 
 const EFFECTS = ['shutter', 'zoom', 'shake', 'flash', 'sharpen', 'shots']
@@ -39,6 +39,9 @@ export function exampleFor(focus: string | null, preset: Preset): { name: string
   const shown = option ? c.options!.find(o => o[0] === option)![1] : says(c, preset)
   return { name, caption: `${c.label}: ${shown.toLowerCase()}` }
 }
+
+/** Whether the preset editor is on a setting of the killfeed that the still shows. */
+export const isFeed = (focus: string | null) => focus === 'others' || focus === 'clans'
 
 /** The before of an example: the clip without any of it. The still is drawn without its preset instead; a pair, which
  * shows both, has none. */

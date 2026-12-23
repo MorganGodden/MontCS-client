@@ -87,7 +87,7 @@ These are recorded into the picture, so they only count for new recordings. Each
 
 ## Presets
 
-A preset is all a video is made with: speed, effects, transitions, intro and outro, gun cam, colour, light, detail, sound, and the killfeed on vertical. Only four things are outside it, the same for every preset: how long videos are and the formats they are made in (vertical, landscape or both; Settings has these two), which clips are captured, and [how CS2 looks](#how-cs2-looks) while it records, because recordings are shared by all videos.
+A preset is all a video is made with: speed, effects, transitions, intro and outro, gun cam, colour, light, detail, sound, and the killfeed. Only four things are outside it, the same for every preset: how long videos are and the formats they are made in (vertical, landscape or both; Settings has these two), which clips are captured, and [how CS2 looks](#how-cs2-looks) while it records, because recordings are shared by all videos.
 
 MontCS has two, Velocity and Cinematic, tagged MontCS, and you can make your own. Presets, at the top, is a page with all of them: pick one to see every setting, duplicate one to change any of it, with a large example of what you change. Velocity and Cinematic can't be renamed, changed or deleted, and their names are reserved: none of your own can be called either, in any case (`reserved` in `edit.py`, `isReserved` in `ui/app/utils/presets.ts`). Click the preset in the video's sentence to use another for one video; Make default in Presets changes it for the next ones. The setup window goes through the default preset a step at a time; a change to Velocity or Cinematic there makes a preset of your own from it.
 
@@ -100,7 +100,7 @@ The colour, light and detail are drawn by ffmpeg as a video is made, so changing
 
 Glow, shine and clarity are `light` in `edit.py`; all three together make an export about a third to a half slower. The live preview and the preset editor draw the colour, light, clarity and sharpening with the same numbers (`ui/app/utils/light.js`); the editor's still is a kill, so it has the zoom and white flash too.
 
-**In the code:** the engine and the server call a preset a *look* (`LOOKS`, `check_look`, `data/looks.json`, `GET` and `PUT /looks`), because what the server's planner makes of one is called a preset there (`PRESETS`, `look_preset`). The server gets a preset of your own with each plan and checks every value by range. It does not know the transitions from clips, the scope and the killfeed of a preset: they reach it as effects switched off (`look_off`). Settings that came later have defaults for presets kept or shared before (`ADDED` in `edit.py`). The app's server has to know new settings too, so update it before the app.
+**In the code:** the engine and the server call a preset a *look* (`LOOKS`, `check_look`, `data/looks.json`, `GET` and `PUT /looks`), because what the server's planner makes of one is called a preset there (`PRESETS`, `look_preset`). The server gets a preset of your own with each plan and checks every value by range. It does not know the transitions from clips, the scope and the killfeed of a preset: they reach it as effects switched off (`look_off`), except whether the killfeed has other people's kills and clan tags, which it is not told. Settings that came later have defaults for presets kept or shared before (`ADDED` in `edit.py`). The app's server has to know new settings too, so update it before the app.
 
 Your own presets and the default one are kept with your library, in `data/looks.json`. What the page kept itself before moves there the first time, also the setup window's speed and switches from when they were for every look (`takeIn` in `usePresets.ts`). No two presets share a name. A copy of Velocity plans and renders exactly as Velocity does.
 
@@ -113,7 +113,7 @@ The setup window and the preset editor play a short 16:9 loop beside each option
 - `look-velocity`, `look-cinematic`, and `look-none` and `effect-none`, the clip with nothing done to it (the second keeps Velocity's speed): what a click on those and on the `effect-` ones shows as their before
 - `speed-snap`, `speed-glide`, `speed-impact`, `speed-rush`, `speed-none`: the same three kills (the speed curve beside it is drawn for that clip, `ui/app/utils/speed.ts`)
 - `effect-<name>-on` for `shutter`, `zoom`, `shake`, `flash`, `sharpen` and `shots`
-- `still` (only `still.jpg`): one untouched picture, on which the preset editor draws a preset's colour, light and clarity as they are set (`PresetStill.vue`)
+- `still` (`still.jpg`, `still.json`, `still-plain.png` and `still-clans.png`): one untouched picture, on which the preset editor draws a preset's colour, light, clarity and killfeed as they are set (`PresetStill.vue`). Its clip has to be recorded without CS2's own killfeed
 - `pair-<name>` for those, `scope`, `color`, `glow`, `shine`, `vignette`, `clarity` and `killfeed`: before and after for the setup window, the effect by itself and as strong as in Velocity (at half strength where Velocity has none), each in the way that brings it out (a still, slowed down, close up, frame by frame, or the sound drawn; `pairs()` in the script)
 - `transitions-on`, and `move-<name>` for each transition made from clips: `portal`, `dive`, `radar`, `flick`, `gun`, `burn`
 - `guncam-switch`, `guncam-replay`, `guncam-whole`, `guncam-pov`
@@ -132,6 +132,16 @@ After recording, the app looks for what each clip offers: the victim's outline, 
 
 After a kill through the scope of an AWP, SSG 08, SCAR-20 or G3SG1, the picture comes out of the scope: from the moment the scope comes off, right after the shot, it goes from as large as through the lens back to all of it, in a lens that opens (`scope` in `edit.py`). It takes 0.4 seconds and is over before the transition to the next clip starts. It is an effect, not a transition: every such kill in first person gets it, in any preset whose Scope is on (Presets, On the kill). When the scope comes off is read from the demo, then to the frame from the recording (`unscopes` and `scope_gone` in `moves.py`); a kill after which it stays up gets nothing.
 
+## The killfeed
+
+A preset has three settings for it, under Killfeed. On vertical: whether vertical videos have one. Others’ kills: also the
+kills that are not yours, or only your own kills and assists. Clan tags: the players' tags before their names. All are on
+in Velocity and Cinematic. [Big kill messages](#big-kill-messages) are always only your own. In 16:9, a recording from
+before MontCS drew the killfeed keeps CS2's own, whatever the preset says, until it is recorded again.
+
+**In the code:** CS Demo Manager gives one clan tag a team, which not every player in it has. A small Rust program (`clans/`,
+built by `setup.sh` into `vendor/clans`) reads each player's from the demo; `csdm.clans` keeps them beside it (`<demo>.clans`).
+
 ## Big kill messages
 
 A kill through smoke or a wall is hard to see. For those clips, the killfeed shows large: on vertical below the crosshair,
@@ -142,7 +152,7 @@ them, 16:9 has the small killfeed.
 
 **In the code:** every killfeed in a video is drawn, not filmed. CS2 records without one, `killfeed.py` draws each row
 once from the demo (four times as large as CS2 does, with the icons of your own CS2) and keeps them beside the small copies
-(`<clip>-feed.png`), and `feed_rows` in `edit.py` says where they go. They are laid over the finished picture, so no effect
+(`<clip>-feed.png`, with clan tags `<clip>-clans-feed.png`), and `feed_rows` in `edit.py` says where they go. They are laid over the finished picture, so no effect
 blurs, shakes or colours them. Recordings from before that have CS2's killfeed in the picture: where another is drawn, it
 is hidden behind mirrored scenery (`hide_feed`), which can be seen. They count as older recordings, so the timeline and
 the library offer to record them again. The font is Chakra Petch, because CS2's own is encrypted.
@@ -179,7 +189,6 @@ The free cameras are recorded like the [gun cam](#gun-cam), once for each clip, 
 - Close CS2 before you start. If Steam is closed, MontCS opens it in the background, waits until it has signed in, and leaves it open. With `gamescope` installed, CS2 records without a window, so you can keep using the PC; without it, leave CS2's window alone while it records. If you are Online in Steam, you appear offline while it records, so friends do not see you playing. Steam still counts it as CS2 playtime: CS2 cannot play demos without signing in to Steam.
 - Recording takes about 5 seconds per second of footage plus 25 seconds per match, and about 1 GB of temporary space per second on the drive CS2 is on. Recordings are kept in `data/clips`.
 - The preview plays small copies with the same timing as the final video. It leaves out motion blur, and is slightly brighter. The exported video has none of these differences.
-- The killfeed on vertical videos shows your own kills and assists.
 - CS Demo Manager 3.21.1 overwrites your CS2 video and audio settings. This app backs them up to `data/cfg-backup` and puts them back afterwards. If it was killed while recording, start it again before you play.
 - CS2 updates can break old demos, or CS Demo Manager itself. For the latter, put a newer release in `vendor/csdm`.
 - Matches you removed are not downloaded again. To bring one back, add its demo file. For FACEIT and other sites, download the demo there and add it.

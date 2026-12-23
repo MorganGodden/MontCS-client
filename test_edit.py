@@ -133,11 +133,12 @@ def test_feed_rows():
     shot, big = feed_shot(), feed_shot(emphasis=True)
     shown = lambda *a: [i for i, *_ in edit.feed_rows(*a)]
     assert [shown(shot, t, t, False) for t in (0.2, 0.6, 2, 3.5)] == [[], [0], [0, 1, 2], [0, 1, 2, 3]]
-    assert shown(shot, 3.5, 3.5, True) == [1, 3] and not edit.feed_rows(shot, 3.5, 3.5, True, False)  # vertical: only the player's own
+    assert shown(shot, 3.5, 3.5, True) == [0, 1, 2, 3] and not edit.feed_rows(shot, 3.5, 3.5, True, False)
+    assert all(shown(shot, 3.5, 3.5, v, True, False) == [1, 3] for v in (True, False))  # without other people's kills
     assert shown(big, 0.6, 0.6, False) == [0] and shown(big, 2, 2, False) == [1]  # the big one takes over at the first kill
     assert shown(big, 2, 2, True) == [1] and not shown(big, 2.8, 2.8, True) and shown(big, 2, 2, True, False) == [1]
     baked = {**shot, "baked": True}
-    assert not shown(baked, 2, 2, False) and shown(baked, 2, 2, True) == [1] and shown({**big, "baked": True}, 2, 2, False) == [1]
+    assert not shown(baked, 2, 2, False) and shown(baked, 2, 2, True) == [0, 1, 2] and shown({**big, "baked": True}, 2, 2, False) == [1]
     for vertical, kind, wide in ((True, "vertical", 1080), (False, "landscape", 1920)):
         for t in np.arange(0, 11.5, 0.05):
             top, height = edit.feed_box(True, vertical)
@@ -153,11 +154,11 @@ def test_feed_rows():
     shots = [feed_shot(emphasis=e, baked=b) for e in (False, True) for b in (False, True)]
     script = (f"import {{feedRows, feedBottom}} from {json.dumps(str(Path(__file__).parent / 'ui/app/utils/preview.js'))};"
               f"const shots = {json.dumps(shots)}, times = {json.dumps(times)};"
-              "console.log(JSON.stringify(shots.flatMap(s => [true, false].flatMap(v => times.map(t => [feedRows(s, t, t, v), feedRows(s, t, t, v, false), feedBottom(s, t, v)])))))")
+              "console.log(JSON.stringify(shots.flatMap(s => [true, false].flatMap(v => times.map(t => [feedRows(s, t, t, v), feedRows(s, t, t, v, false), feedRows(s, t, t, v, true, false), feedBottom(s, t, v)])))))")
     got = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
-    want = [(edit.feed_rows(s, t, t, v), edit.feed_rows(s, t, t, v, False), edit.feed_bottom(s, t, v)) for s in shots for v in (True, False) for t in times]
-    for (a, b, bottom), (c, d, low) in zip(got, want, strict=True):
-        assert bottom == low and len(a) == len(c) and len(b) == len(d) and np.allclose([*a, *b] or 0, [*c, *d] or 0)
+    want = [(edit.feed_rows(s, t, t, v), edit.feed_rows(s, t, t, v, False), edit.feed_rows(s, t, t, v, True, False), edit.feed_bottom(s, t, v)) for s in shots for v in (True, False) for t in times]
+    for (*a, bottom), (*b, low) in zip(got, want, strict=True):
+        assert bottom == low and all(len(x) == len(y) and np.allclose(x or 0, y or 0) for x, y in zip(a, b))
 
 
 def test_hide_feed():
@@ -217,6 +218,27 @@ def test_open_steam():
                 setattr(csdm, n, value)
 
 
+def test_clans():
+    """A demo's clan tags are read once and kept; when they cannot be, that is said, and nothing is kept."""
+    keep = csdm.DATA, csdm.CLANS
+    with tempfile.TemporaryDirectory() as tmp:
+        csdm.DATA, csdm.CLANS = Path(tmp), Path(tmp) / "reader"
+        (csdm.DATA / "demos").mkdir()
+        try:
+            try:
+                csdm.clans("d")
+                raise AssertionError("nobody was told")
+            except RuntimeError as error:
+                assert "Switch Clan tags off" in str(error)
+            csdm.CLANS.write_text("#!/bin/sh\nprintf '1\\t｢VT｣\\n2\\ta b\\n'\n")
+            csdm.CLANS.chmod(0o755)
+            assert csdm.clans("d") == {"1": "｢VT｣", "2": "a b"}
+            csdm.CLANS.unlink()
+            assert csdm.clans("d")["1"] == "｢VT｣"
+        finally:
+            csdm.DATA, csdm.CLANS = keep
+
+
 def test_killfeed():
     """The rows are drawn from the demo, kept, and land in the finished video where feed_rows() says, in both formats."""
     icons, name, square = edit.killfeed.icon, edit.killfeed._fonts, edit.killfeed.Image.new("RGBA", (96, 96), "white")
@@ -236,6 +258,8 @@ def test_killfeed():
             assert [r["own"] for r in rows] == [True, False, True] and rows[2]["width"] > rows[0]["width"] == rows[1]["width"]
             assert np.isclose(rows[0]["from"], csdm.seconds(found[0], 1000)) and rows[0]["to"] - rows[0]["from"] > rows[1]["to"] - rows[1]["from"]
             assert edit.killfeed.prepare(found[0], ME, out) == rows and len(asked) == 5  # kept
+            tagged = edit.killfeed.prepare(found[0], ME, Path(tmp) / "c-clans", {MATE: "Tag"})  # only the player who has one
+            assert tagged[1]["width"] > rows[1]["width"] and tagged[0]["width"] == rows[0]["width"]
             art = edit.killfeed.pictures(str(out), 0)
             assert art[0][3][62, 20] == 231 and art[1][3][62, 20] == 150 and art[0][3][62, round(rows[0]["width"] * 4) + 8] == 0
 
@@ -252,7 +276,7 @@ def test_killfeed():
                     ys, xs = np.nonzero(np.abs(np.frombuffer(raw, np.uint8).reshape(high, wide).astype(int) - np.frombuffer(raw, np.uint8)[0]) > 12)
                     at = float(edit.remap(shot, plain, np.array([3.5]))[0])
                     drawn = edit.feed_rows(shot, at, 3.5, vertical)
-                    assert len(drawn) == (1 if vertical or emphasis else 2)
+                    assert len(drawn) == (1 if emphasis else 2)
                     box = [min(x for _, x, *_ in drawn), drawn[0][2], max(x + rows[i]["width"] * z for i, x, _, z, _ in drawn), drawn[-1][2] + 31 * drawn[-1][3]]
                     assert np.abs(np.array([xs.min(), ys.min(), xs.max() + 1, ys.max() + 1]) - box).max() <= 2.5, (emphasis, vertical, box)
     finally:
@@ -321,8 +345,8 @@ def test_removed_transitions():
     import app
     import remote
     names = ("library", "songs", "read_beats", "find_song")
-    keep, plan, prepare = {n: getattr(app, n) for n in names}, remote.plan, app.killfeed.prepare
-    app.killfeed.prepare = lambda *_: []
+    keep, plan, rows = {n: getattr(app, n) for n in names}, remote.plan, app.feed
+    app.feed = lambda *_: ([], "")
     kills = [1000]
     ours = [{**clip(i, kills), "clip": Path("none.mp4"), "used": False, "captured": True, "headshots": [], "reused": False, "map": "de_nuke", "tags": [], "feed": [], "offers": {"unscopes": [2.95]}} for i in "ab"]
     shots = [{"id": i, "parent": None, "camera": None, "times": [at, at + 1, at + 3], "source": [1.5, 2.9, 4.8], "length": 5, "drop": False,
@@ -337,10 +361,11 @@ def test_removed_transitions():
     app.read_beats, remote.plan = lambda s: {"beats": [], "bars": [], "drop": 0, "peaks": [], "duration": 0}, answer
     try:
         best = app.choose({})
-        assert asked[-1]["off"] == ["scope"] and best["preset"]["scope"] == 1
+        assert asked[-1]["off"] == ["scope"] and best["preset"]["scope"] == best["preset"]["others"] == best["preset"]["clans"] == 1
         assert best["line"]["shots"][1]["transition"] == ["smoothup", 12] and edit.kind_of(best["line"]["shots"][1]["transition"]) == "rise"
         assert [len(s["scopes"]) for s in best["line"]["shots"]] == [1, 1]
-        best = app.choose({"look": {**edit.LOOKS["velocity"], "name": "Mine", "scope": False}})  # the effect switched off
+        best = app.choose({"look": {**edit.LOOKS["velocity"], "name": "Mine", "scope": False, "others": False}})  # the effect switched off
+        assert (best["preset"]["others"], best["preset"]["clans"]) == (0, 1)
         assert best["preset"]["scope"] == 0 and not any(s["scopes"] for s in best["line"]["shots"])
         for gone in ("zoom", "scope"):
             try:
@@ -349,7 +374,7 @@ def test_removed_transitions():
             except ValueError:
                 pass
     finally:
-        remote.plan, app.killfeed.prepare = plan, prepare
+        remote.plan, app.feed = plan, rows
         for n, was in keep.items():
             setattr(app, n, was)
     # looks made with Zoom before it went are still good
@@ -821,7 +846,7 @@ def test_keeping_looks():
     assert edit.check_look(mine)["name"] == "Night ops" and "filter" not in edit.check_look({**mine, "filter": "x"})
     old = edit.check_look({k: v for k, v in mine.items() if k not in edit.ADDED})  # shared before there were these
     assert {k: old[k] for k in edit.ADDED} == edit.ADDED and old["zoom"] == 0.12
-    for wrong in ({"name": "CINEMATIC"}, {"name": " "}, {"zoom": 0.5}, {"zoom": True}, {"glow": 2}, {"moves": ["cut"]}, {"moves": None}, {"killfeed": 1}, {"scope": 1}, {"uses": 3}, {"cuts": []},
+    for wrong in ({"name": "CINEMATIC"}, {"name": " "}, {"zoom": 0.5}, {"zoom": True}, {"glow": 2}, {"moves": ["cut"]}, {"moves": None}, {"killfeed": 1}, {"others": 1}, {"clans": None}, {"scope": 1}, {"uses": 3}, {"cuts": []},
                   {"cuts": ["portal"]}, {"cuts": ["cut", "cut"]}, {"cuts": [{}]}, {"speed": "warp"}, {"guncam": "drone"}, {"intro": "bars"}, {"outro": "slow"}, {"intro": None}):
         try:
             edit.check_look({**mine, **wrong})

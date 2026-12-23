@@ -35,7 +35,7 @@ def clips(ready=True, used=()):
              "weapons": ["AWP" if i == 0 else "AK-47"], "tags": ["wallbang"] if i == 0 else ["2x headshot"], "score": 4 - i,
              "used": i == 2, "file": f"s{i}.mp4", "reused": i == 1, "seconds": 6, "captured": False, "never": i == 1, "recorded": i != 1, "made": 1797000000, "outdated": False, "ready": False, "failed": False} for i in range(3)]
     return out
-REST = {"moves": ["portal", "dive", "radar", "flick", "gun", "burn"], "scope": True, "killfeed": True, "intro": "none", "outro": "none"}  # of every preset
+REST = {"moves": ["portal", "dive", "radar", "flick", "gun", "burn"], "scope": True, "killfeed": True, "others": True, "clans": True, "intro": "none", "outro": "none"}  # of every preset
 GAME = {"graphics": "mine", "gun": "mine", "dof": "off"}  # DEFAULT in game.py
 BASE = {
     "matches": [{"id": "m1", "map": "de_dust2", "date": "2026-12-10", "mode": "premier", "score": [13, 9], "seconds": 1900, "code": "CSGO-aaaaa"}], "songs": [{"id": "s1", "name": "Night Drive", "file": "s1.wav", "uses": 2},

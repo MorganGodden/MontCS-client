@@ -120,7 +120,7 @@ Rules:
 ## Presets
 
 A preset is all a video is made with, together and named: speed, effects, transitions, gun cam, colour, light, detail,
-sound, and the killfeed on vertical. There are MontCS's two, **Velocity** and **Cinematic**, and as many of
+sound, and the killfeed. There are MontCS's two, **Velocity** and **Cinematic**, and as many of
 the person's own as they make. Outside it, and the same for every preset, are only the video length and the
 formats (Settings), the clips to capture, and how CS2 looks while it records (Game): the last two are about recordings,
 which all videos share. A new
@@ -141,8 +141,8 @@ setting of the finished video goes into the preset, never beside it.
   and `aria-current`, its tags and summary; its settings, 340 to 420px; and a picture of it, the still with the preset
   drawn on it, as large as fits, 16:9, in the middle of what is left, always in view. The still is the moment of a kill,
   so it shows the zoom and the white flash at their strongest too, and sharpening: whatever a picture can show is shown
-  on it. It is never a video: a setting that only a loop can show, because it moves or sounds (speed, shake, gunshots,
-  transitions, gun cam, motion blur, the killfeed), shows it in a small popover (272px, a pair 200px) over the control
+  on it, others’ kills and clan tags too: for those two it moves in on the killfeed (2.4 times, at once with reduced motion). It is never a video: a setting that only a loop can show, because it moves or sounds (speed, shake, gunshots,
+  transitions, gun cam, motion blur, the killfeed on vertical), shows it in a small popover (272px, a pair 200px) over the control
   pointed at or with the focus, or over its row (`UPopover`, hover, 350ms), with a caption under it. Under 1100px the first two are 200 and 310 to 360px, under 900px 150 and 300
   and the summaries go. It opens at the preset this video has.
 - **The actions** of the one picked are small outline buttons over its settings: Use in this video, Make default,
@@ -160,14 +160,14 @@ setting of the finished video goes into the preset, never beside it.
 - **The preset editor** (`PresetEditor`) shows every setting in groups with a kicker legend and a rule: Time (speed), On
   the kill (zoom, shake, white flash, scope, gunshots), Transitions (from your clips, how often each of them, the ordinary ones
   between them, into the drop), Start and end (intro, outro), Gun cam (on the drop), Colour (brightness, contrast, saturation, cool and warm, faded
-  blacks), Light (glow, shine, dark corners), Detail (clarity, sharpening, motion blur), Vertical videos
-  (killfeed). One row each, 116px for the label: a native range with its value in mono on the right, a native
+  blacks), Light (glow, shine, dark corners), Detail (clarity, sharpening, motion blur), Killfeed
+  (on vertical, others’ kills, clan tags). One row each, 116px for the label: a native range with its value in mono on the right, a native
   select, toggle buttons (`aria-pressed`; the last ordinary transition stays on; a line under the transitions from clips says when the speed
   rules most of them out), or a pair of radios.
   Values read as people read them: "9%", "Off", "+8%", "14 px". Changes save as they are made; the name is a serif input
   with an accent underline.
 - **In the setup window its example** (`PresetExample`) is of the setting being changed, or the option of it ("moves:portal"), with a one-line
-  caption: "Zoom: 6%, in My preset." For zoom, white flash, Colour, Light, clarity and sharpening, and before a setting is picked, it is one
+  caption: "Zoom: 6%, in My preset." For zoom, white flash, Colour, Light, clarity, sharpening, others’ kills and clan tags, and before a setting is picked, it is one
   still picture with the whole preset drawn on it as it is set (`PresetStill`), as an export has it; everything else has
   an example loop of its own.
 - **Before and after:** a click on the example shows the clip without any of the preset, under a BEFORE tag; another

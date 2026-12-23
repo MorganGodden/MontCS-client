@@ -126,13 +126,19 @@ def label(text, colour, most=160):
     return picture
 
 
-def row(kill, me):
-    """One row as a picture."""
+def row(kill, me, clans):
+    """One row as a picture. clans: the clan tags to put before the names, by Steam ID."""
     parts = []
 
     def name(who):
-        # without the clan tag: the demo only says which one a team goes by, and not every player in it has it
-        parts.append(label(kill[f"{who}Name"], SIDES.get(kill[f"{who}Side"], FADED)))
+        colour, most = SIDES.get(kill[f"{who}Side"], FADED), 160
+        if clan := clans.get(kill[f"{who}SteamId"]):  # as CS2 has it: narrow and fainter, in the room the name has
+            tag = label(f"[{clan}]", colour)
+            tag = tag.resize((round(tag.width * 0.55), tag.height), Image.Resampling.LANCZOS)
+            tag.putalpha(tag.getchannel("A").point(lambda a: a * 7 // 10))
+            parts.append(tag)
+            most = max(most - tag.width / SCALE - 4, 60)
+        parts.append(label(kill[f"{who}Name"], colour, most))
 
     def sign(there, path):
         if there and (picture := icon(path)):
@@ -169,14 +175,14 @@ def row(kill, me):
     return picture
 
 
-def prepare(clip, me, out):
+def prepare(clip, me, out, clans={}):
     """The rows of a clip's recording: [{"from", "to", "own", "width"}], in seconds and killfeed pixels. Their pictures are
     in {out}-feed.png, one below the other. Made the first time they are needed."""
     kept, sheet = Path(f"{out}-feed.json"), Path(f"{out}-feed.png")
     if kept.exists() and sheet.exists() and (found := json.loads(kept.read_text()))["version"] == VERSION:
         return found["rows"]
     try:
-        pictures = [row(k, me) for k in clip["feed"]]
+        pictures = [row(k, me, clans) for k in clip["feed"]]
     except (OSError, subprocess.CalledProcessError) as error:
         raise RuntimeError("The killfeed needs CS2's icons, and they could not be read. Is the drive CS2 is on there?") from error
     rows = []

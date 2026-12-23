@@ -1,0 +1,12 @@
+[package]
+name = "montcs-clans"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+source2-demo = { version = "=0.7.0", default-features = false, features = ["cs2"] }
+
+[profile.release]
+strip = true
+lto = true
