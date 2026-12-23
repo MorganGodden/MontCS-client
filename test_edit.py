@@ -652,6 +652,13 @@ def test_render():
         full = game(shots=1, base=0)[1]
         assert np.allclose(np.array(game(True, shots=0.4, headshot=2, base=0.1)) / full, [0.1, 0.8, 0.1], atol=0.01)
         assert np.allclose(np.array(game(shots=0, base=0.1)) / full, 0.1, atol=0.01) and game(base=0)[0] == game(base=0)[2] == 0
+        # an outro's gunshot is muffled: the clip's 880 Hz tone is mostly gone
+        def shot_in(part):
+            plan = {"shots": [{**one, "part": part}], "start": start, "end": start + 4}
+            own = {**edit.preset_without("velocity", ["speed"]), "shots": 1, "base": 0}
+            quiet = edit.mix_audio({**plan, "shots": [{**one, "part": part, "times": [start, start + 4], "source": [0, 4]}]}, song, own)
+            return np.abs(edit.mix_audio(plan, song, own) - quiet)[int(2 * edit.SR):int(2.1 * edit.SR)].max()
+        assert 0.1 < shot_in("outro") / shot_in(None) < 0.3
         # it has no music until it is black
         music = np.abs(edit.mix_audio(line, song, {**edit.preset_without("velocity"), "shots": 0, "base": 0}))
         assert music[:int(0.49 * edit.SR)].max() == 0 and music[int(0.7 * edit.SR):int(0.9 * edit.SR)].max() > 0.01

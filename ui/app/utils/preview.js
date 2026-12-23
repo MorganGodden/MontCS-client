@@ -521,6 +521,8 @@ export class Preview {
     limiter.connect(out).connect(this.gain).connect(audio.destination); cuts.connect(limiter)
     const {shots} = this.line, low = audio.createBiquadFilter(), bright = audio.createGain(), dull = audio.createGain()
     low.frequency.value = MUFFLE; low.Q.value = -3.01  // a low-pass one, as ffmpeg's: its 0.707 in dB
+    const thud = audio.createBiquadFilter()  // an outro's gunshots, muffled from the start
+    thud.frequency.value = MUFFLE; thud.Q.value = low.Q.value; thud.connect(limiter)
     music.connect(bright).connect(limiter); music.connect(low).connect(dull).connect(limiter)
     const now = openness(shots, this.start + this.time), leave = shots.find(s => s.part === 'outro')?.times[0]
     bright.gain.value = now; dull.gain.value = 1 - now
@@ -567,7 +569,7 @@ export class Preview {
         if (base && !s.part && !s.black) under(sound, s)
         for (let i = 1; i < s.times.length - 1; i++) {
           const from = Math.max(s.source[i] - 0.15, 0), when = origin + s.times[i] - (s.source[i] - from) - start
-          if (when > audio.currentTime) add(sound, when, from, 0.75, Math.max(level * (s.hits?.[i - 1] ? headshot : 1), base), true, s.times[i] < start + begin ? cuts : limiter)
+          if (when > audio.currentTime) add(sound, when, from, 0.75, Math.max(level * (s.hits?.[i - 1] ? headshot : 1), base), true, s.part === 'outro' ? thud : s.times[i] < start + begin ? cuts : limiter)
         }
       }).catch(() => {})
     }

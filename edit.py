@@ -730,7 +730,7 @@ def base_sound(shot, preset, start, length):
 
 def mix_audio(timeline, music_path, preset):
     """Music, which fades in, plus each kill's gunshot at its original speed, and the clips' own sound under it, but for the intro and outro. The montage before a video has only its gunshots until it is black, and
-    the music of the other intros comes in muffled and opens up until the first clip. In an outro it gets muffled again."""
+    the music of the other intros comes in muffled and opens up until the first clip. In an outro it gets muffled again, and its gunshots are muffled from the start."""
     start, seconds = timeline["start"], timeline["end"] - timeline["start"]
     begin = next((s["black"] for s in timeline["shots"] if s.get("black")), start)
     mix = np.zeros((int(seconds * SR), 2), np.float32)
@@ -755,7 +755,7 @@ def mix_audio(timeline, music_path, preset):
             mix[at:at + len(sound)] += sound
         for src, (when, head) in zip(shot["source"][1:-1], kill_hits(shot)):
             cut = max(src - 0.15, 0)
-            sound = decode(shot["clip"], SR, 2, cut, 0.75).copy()
+            sound = decode(shot["clip"], SR, 2, cut, 0.75, ("-af", f"lowpass=f={MUFFLE}") if shot.get("part") == "outro" else ()).copy()
             ramp = np.minimum(np.linspace(0, len(sound) / SR / 0.05, len(sound)), 1)
             fade = np.minimum(np.linspace(len(sound) / SR / 0.4, 0, len(sound)), 1)
             at = int((when - (src - cut) - start) * SR)
