@@ -56,9 +56,9 @@ function makeDefault() {
   if (used !== presetId()) plan()
 }
 const duplicate = (id: string) => { picked.value = presets.copy(id) }
-const remove = () => act(() => {
+const remove = () => act(async () => {
   const id = picked.value, used = presetId()
-  if (!confirm(`Delete ${preset.value.name}? Videos you made with it stay as they are. What uses it now gets Velocity.`)) return
+  if (!await confirm(`Delete ${preset.value.name}? Videos you made with it stay as they are. What uses it now gets Velocity.`)) return
   presets.remove(id)
   if (choice.preset === id) setPreset(null)  // this video had it: the default now
   else if (used !== presetId()) plan()  // it was the default: Velocity now
@@ -134,12 +134,12 @@ const tag = 'rounded-[2px] px-1.5 font-mono text-[10px] leading-4 font-medium tr
         <p class="mt-3 border-t border-default pt-3 text-[13px] leading-snug text-muted">How long videos are, and in which formats, is in Settings. How CS2 looks while it records, and which clips are captured, are the same for every preset.</p>
       </section>
 
-      <figure class="m-0 flex min-h-0 min-w-0 flex-col justify-center px-8 py-6 max-[1100px]:px-4">
-        <div class="mx-auto w-full" :style="{ maxWidth: 'calc((100dvh - 260px) * 16 / 9)' }">
+      <div class="flex min-h-0 min-w-0 flex-col justify-center px-8 py-6 max-[1100px]:px-4">
+        <figure class="mx-auto w-full" :style="{ maxWidth: 'calc((100dvh - 260px) * 16 / 9)' }">
           <PresetExample name="still" :caption="caption" :preset="preset" :close="isFeed(focus)" />
           <figcaption class="mt-3 font-serif text-lg leading-snug text-default italic">{{ caption }}.</figcaption>
-        </div>
-      </figure>
+        </figure>
+      </div>
     </div>
   </main>
 </template>

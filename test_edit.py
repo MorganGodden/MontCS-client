@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from http import HTTPStatus
 from pathlib import Path
 
 import numpy as np
@@ -698,6 +700,25 @@ def test_engine_guard():
     preflight = client.options("/draft", headers={**host, "Origin": "tauri://localhost"})
     assert preflight.status_code == 204 and "POST" in preflight.headers["Access-Control-Allow-Methods"]
     assert "Access-Control-Allow-Origin" not in client.options("/draft", headers={**host, "Origin": "https://evil.example"}).headers
+
+
+def test_questions_wait_for_an_answer():
+    """The shell's confirm() gives a promise, which counts as yes until it is awaited, and has to be allowed to ask."""
+    ui = csdm.ROOT / "ui/app"
+    asked = [line for f in ui.rglob("*") if f.suffix in (".vue", ".ts", ".js") for line in f.read_text().splitlines() if re.search(r"\bconfirm\((?!\.\.\.)", line)]
+    assert len(asked) >= 7 and all("await confirm(" in line for line in asked), asked
+    main = json.loads((csdm.ROOT / "src-tauri/capabilities/default.json").read_text())
+    assert "dialog:allow-message" in main["permissions"]
+
+
+def test_request_log():
+    """Requests that worked stay out of the log, failed ones are in it."""
+    import app
+    logged, handler = [], app.Requests.__new__(app.Requests)
+    handler.requestline, handler.path, handler.log = "GET / HTTP/1.1", "/", lambda kind, message, *args: logged.append(args[1])
+    for code in (200, HTTPStatus.PARTIAL_CONTENT, 304, 404, HTTPStatus.INTERNAL_SERVER_ERROR, "-"):
+        handler.log_request(code)
+    assert logged == ["404", "500", "-"]
 
 
 def test_engine_lifecycle():

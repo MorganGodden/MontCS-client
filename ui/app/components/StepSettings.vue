@@ -6,7 +6,7 @@ import { exit } from '@tauri-apps/plugin-process'
 type Settings = { background: boolean, ask: boolean, autostart: boolean | null }  // autostart: null when unknown
 const { state, act, api, refresh, length, lengthName, setDefaultLength, formats, setFormats } = useMontage()
 const signOut = () => act(async () => {
-  if (!confirm('Sign out of MontCS on this PC? Your clips and videos stay here, and this PC\'s place on your license is freed. Enter your key to sign in again.')) return
+  if (!await confirm('Sign out of MontCS on this PC? Your clips and videos stay here, and this PC\'s place on your license is freed. Enter your key to sign in again.')) return
   await api('/license', { method: 'DELETE' })
   await refresh()
 })
@@ -20,7 +20,7 @@ const change = (key: keyof Settings, on: boolean) => act(async () => { now.value
 const quit = () => act(async () => {
   // the engine finishes a running job first: a recording cut short would leave CS2's settings changed
   const job = state.value?.jobs.find((j: any) => j.state === 'running')
-  if (job && !confirm(`MontCS is busy: ${job.label.toLowerCase()}. It finishes that first, then quits. Quit?`)) return
+  if (job && !await confirm(`MontCS is busy: ${job.label.toLowerCase()}. It finishes that first, then quits. Quit?`)) return
   await exit(0)
 })
 </script>

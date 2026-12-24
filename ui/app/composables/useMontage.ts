@@ -99,6 +99,7 @@ async function offerUpdate() {
     }) }],
   })
 }
+// Ask with `await confirm(...)`: in the shell Tauri's dialog plugin answers it later, and a promise always counts as yes.
 async function act(fn: () => unknown) {
   try { await fn() } catch (e: any) { toast?.add({ title: e.message, color: 'error', duration: 12000 }) }
 }
@@ -170,7 +171,7 @@ const recordingAgain = computed(() => Boolean(state.value?.jobs.some((j: any) =>
 /** Records clips again whose recordings were made with other game settings than the ones of now. */
 const recordAgain = (clips: any[]) => act(async () => {
   const took = 30 * new Set(clips.map(c => c.demo)).size + 6 * clips.reduce((t, c) => t + c.seconds, 0)
-  if (!confirm(`Record ${clips.length === 1 ? 'this clip' : `${clips.length} clips`} again with your game settings? CS2 opens for ${minutes(took)}. The new recording takes the place of the old one.`)) return
+  if (!await confirm(`Record ${clips.length === 1 ? 'this clip' : `${clips.length} clips`} again with your game settings? CS2 opens for ${minutes(took)}. The new recording takes the place of the old one.`)) return
   preview.value?.pause()
   await api('/again', { json: { ids: clips.map(c => c.id) } })
   await refresh()

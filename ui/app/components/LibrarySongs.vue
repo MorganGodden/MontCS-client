@@ -2,7 +2,7 @@
 // The library's songs: finding and adding them, and the ones there are.
 const { state, choice, plan, api, act, refresh } = useMontage()
 const remove = (song: any) => act(async () => {
-  if (!confirm(`Remove ${songTitle(song.name)} from your songs? Finished videos made with it are kept.`)) return
+  if (!await confirm(`Remove ${songTitle(song.name)} from your songs? Finished videos made with it are kept.`)) return
   await api('/music/' + song.id, { method: 'DELETE' })
   if (choice.song === song.id) { choice.song = null; choice.drop = null; plan() }
   await refresh()

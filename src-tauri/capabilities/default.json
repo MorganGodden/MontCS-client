@@ -1,10 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the MontCS page may ask of the shell: where the engine is, saving a video, its settings, full screen, restarting, quitting, updating, the sign-in and setup windows.",
+  "description": "What the MontCS page may ask of the shell: where the engine is, saving a video, its settings, full screen, asking before it deletes something, restarting, quitting, updating, the sign-in and setup windows.",
   "windows": ["main"],
   "permissions": [
-    "core:default", "core:window:allow-set-fullscreen", "process:allow-restart", "process:allow-exit", "updater:default",
+    "core:default", "core:window:allow-set-fullscreen", "process:allow-restart", "process:allow-exit", "updater:default", "dialog:allow-message",
     "allow-engine", "allow-save-video", "allow-settings", "allow-set-settings", "allow-sign-in", "allow-setup"
   ]
 }

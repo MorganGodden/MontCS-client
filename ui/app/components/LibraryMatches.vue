@@ -29,7 +29,7 @@ const facts = computed<[string, string][]>(() => {
   ]
 })
 const remove = (m: any) => act(async () => {
-  if (!confirm(`Remove this ${mapName(m.map)} match and its ${plural(m.mine.filter((c: any) => !c.used && !c.failed).length, 'clip')}?`)) return
+  if (!await confirm(`Remove this ${mapName(m.map)} match and its ${plural(m.mine.filter((c: any) => !c.used && !c.failed).length, 'clip')}?`)) return
   await api('/demos/' + m.id, { method: 'DELETE' }); await refresh()
 })
 const heading = 'mb-3 font-serif text-[22px] leading-tight text-highlighted'

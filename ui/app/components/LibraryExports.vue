@@ -48,7 +48,7 @@ const setPublished = (name: string, published: boolean) => act(async () => {
   try { await api(`/videos/${encodeURIComponent(name)}/published`, { json: { published } }) } finally { await refresh() }
 })
 const remove = (v: any) => act(async () => {
-  if (!confirm(`Delete this video for good?${kinds(v).length > 1 ? ' This removes both the vertical and the landscape version.' : ''}${v.published ? ' Its clips can then be used again.' : ''}`)) return
+  if (!await confirm(`Delete this video for good?${kinds(v).length > 1 ? ' This removes both the vertical and the landscape version.' : ''}${v.published ? ' Its clips can then be used again.' : ''}`)) return
   watching.value = null
   await api('/videos/' + encodeURIComponent(v.name), { method: 'DELETE' }); await refresh()
 })

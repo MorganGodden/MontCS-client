@@ -36,7 +36,7 @@ if __name__ == "__main__" and sys.argv[1:2] == ["yt-dlp"]:
     yt_dlp.main(sys.argv[2:])
 
 from flask import Flask, abort, jsonify, request, send_from_directory  # noqa: E402
-from werkzeug.serving import make_server  # noqa: E402
+from werkzeug.serving import WSGIRequestHandler, make_server  # noqa: E402
 
 import edit  # noqa: E402
 import flight  # noqa: E402
@@ -1067,6 +1067,13 @@ def shrink():
     return submit("shrink", f"Making the {size} MB version", task, file=target.name)
 
 
+class Requests(WSGIRequestHandler):
+    """Logs only the requests that fail: the shell's log is small, and the others push the errors out of it."""
+    def log_request(self, code="-", size="-"):
+        if not str(int(code) if code != "-" else code).startswith(("2", "3")):
+            super().log_request(code, size)
+
+
 if __name__ == "__main__":
     for folder in ("demos", "analysis", "music", "clips", "out", "preview", "thumbs"):
         (DATA / folder).mkdir(parents=True, exist_ok=True)
@@ -1078,7 +1085,7 @@ if __name__ == "__main__":
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGHUP, stop)
-    server = make_server("127.0.0.1", 0, app, threaded=True)
+    server = make_server("127.0.0.1", 0, app, threaded=True, request_handler=Requests)
     PORT = server.server_port
     print(json.dumps({"ready": True, "port": PORT, "token": TOKEN}), flush=True)
 
