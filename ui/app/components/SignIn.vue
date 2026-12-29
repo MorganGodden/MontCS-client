@@ -35,7 +35,7 @@ async function activate() {
       <h1><TheSignature :width="132" label="MontCS" class="-ms-1" /></h1>
       <h2 class="mt-1.5 font-serif text-[32px] leading-[1.08] text-highlighted">Sign in to MontCS.</h2>
       <p class="mt-1.5 text-sm leading-relaxed text-pretty text-muted">
-        Enter your license key. It is on the page you bought MontCS on. Videos are planned on the MontCS server, so this needs an internet connection.
+        Enter the license key you were given. Videos are planned on the MontCS server, so this needs an internet connection.
       </p>
     </div>
     <p v-if="why" class="text-sm leading-snug text-pretty text-warning">{{ why }}</p>
