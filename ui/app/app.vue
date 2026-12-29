@@ -60,7 +60,7 @@ onUnmounted(() => { clearInterval(timer); document.removeEventListener('visibili
       </div>
       <TimelineStrip v-show="!page" />
       <USlideover
-        v-model:open="settings" title="Settings" description="How long videos are and their formats, MontCS in the background, and your account"
+        v-model:open="settings" title="Settings" description="How long videos are and their formats, where files are kept, MontCS in the background, and your account"
         :ui="{ content: 'sm:max-w-[560px] bg-elevated', title: 'font-serif text-[30px] font-normal text-highlighted', description: 'text-[13px] text-muted' }"
       >
         <template #body>

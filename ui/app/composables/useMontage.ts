@@ -116,7 +116,7 @@ async function refresh() {
     // and a preview job ends with the transitions its clips offer.
     // Not a failed gun cam job: the new plan would start it again, for ever
     const s = state.value, recorded = s.jobs.findLast((j: any) => j.kind === 'start' ? ['done', 'failed'].includes(j.state) : ['camera', 'preview'].includes(j.kind) && j.state === 'done')?.id
-    const now = JSON.stringify([s.clips, s.songs, s.videos, s.matches, s.licensed, s.game, recorded])
+    const now = JSON.stringify([s.clips, s.songs, s.videos, s.matches, s.licensed, s.game, s.folders, recorded])
     const names = s.videos.map((v: any) => v.name)
     if (videoNames && names.some((n: string) => !videoNames!.includes(n))) {
       Object.assign(choice, { song: null, drop: null, order: null, without: [], cams: {}, emphasis: {}, seconds: null, preset: null })  // the next video starts fresh

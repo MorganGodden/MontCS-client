@@ -40,6 +40,7 @@ from werkzeug.serving import WSGIRequestHandler, make_server  # noqa: E402
 
 import edit  # noqa: E402
 import flight  # noqa: E402
+import folders  # noqa: E402
 import game  # noqa: E402
 import guncam  # noqa: E402
 import killfeed  # noqa: E402
@@ -108,7 +109,7 @@ def worker():
         except queue.Empty:
             # A recording cut short by a crash is cleaned up here, as soon as CS2 is closed.
             settings_ok = settings_ok or csdm.restore_settings() and not csdm.HIDDEN.exists()  # that waits for Steam
-            if todo := [c for c in library() if needs_preview(c)]:
+            if not folders.why_missing() and (todo := [c for c in library() if needs_preview(c)]):
                 submit("preview", "Preparing the preview", lambda progress: prepare_previews(todo, progress))
             continue
         if item is None:
@@ -162,7 +163,7 @@ def videos():
     for kind in edit.FORMATS:
         for f in OUT.glob(f"*-{kind}.mp4"):
             found.setdefault(f.name.removesuffix(f"-{kind}.mp4"), {})
-    for f in OUT.iterdir():
+    for f in OUT.glob("*"):  # not iterdir: a folder the person picked can be missing
         for name, files in found.items():
             if f.suffix == ".mp4" and f.name.startswith(f"{name}-"):
                 files[f.name] = f.stat().st_size
@@ -237,14 +238,14 @@ def library():
 
 def songs():
     uses = [v.get("song") for v in videos()]
-    found = [f for f in MUSIC.iterdir() if f.suffix in AUDIO_TYPES and Path(f"{f}.beats.json").exists()]
+    found = [f for f in MUSIC.glob("*") if f.suffix in AUDIO_TYPES and Path(f"{f}.beats.json").exists()]
     found.sort(key=lambda f: -f.stat().st_mtime)
     return [{"id": f.stem, "name": (MUSIC / f"{f.stem}.name").read_text(), "file": f.name, "uses": uses.count(f.stem)}
             for f in found]
 
 
 def find_song(song):
-    found = next((f for f in MUSIC.iterdir() if f.stem == song and f.suffix in AUDIO_TYPES), None)
+    found = next((f for f in MUSIC.glob("*") if f.stem == song and f.suffix in AUDIO_TYPES), None)
     return found or abort(404)
 
 
@@ -444,6 +445,22 @@ def local_only():
         abort(403)
 
 
+# What works with the demos, clips, exports and songs, and which of it changes files outside a job.
+CHANGES_FILES = {"add_demo", "remove_demo", "add_music_file", "remove_song", "set_published", "delete_video"}
+USES_FOLDERS = CHANGES_FILES | {"show_draft", "download_music", "start", "record_again", "export", "shrink"}
+
+
+@app.before_request
+def folders_there():
+    if request.method == "OPTIONS":
+        return
+    if request.endpoint in USES_FOLDERS and (why := folders.why_missing()):
+        raise ValueError(why)
+    # shortcut: an upload that began before the move can fail; count the running ones if that ever happens
+    if request.endpoint in CHANGES_FILES and moving():
+        raise ValueError("MontCS is moving your files. Wait until that is done.")
+
+
 @app.after_request
 def cors(response):
     if (origin := request.headers.get("Origin")) in ORIGINS:  # errors too, or the page only sees "Load failed"
@@ -476,7 +493,7 @@ def state():
                 "ready": fresh(PREVIEW / f"{c['id']}.mp4", c["clip"]), "failed": (c["id"], None) in broken} for c in library()]
     return jsonify(clips=clips, copies=copies(), matches=[{k: m[k] for k in m if k != "clips"} for m in matches()], songs=songs(),
                    videos=[{k: v[k] for k in v if k != "made"} for v in videos()], jobs=[job_view(j) for j in jobs[-12:]], sizes=SIZES, effects=edit.EFFECTS, moves=moves.MOVES, ordinary=ORDINARY_NAMES,
-                   shapes=edit.SHAPES, angles=guncam.NAMES, links=LINKS, licensed=remote.licensed(),
+                   folders=folders.view(), shapes=edit.SHAPES, angles=guncam.NAMES, links=LINKS, licensed=remote.licensed(),
                    minimum=edit.MIN_SECONDS, maximum=edit.MAX_SECONDS, lengths=edit.LENGTHS, looks=edit.LOOKS, timings=edit.TIMINGS, capture=capture(), game=csdm.game_settings(),
                    styles={name: [e for e in edit.EFFECTS if edit.preset_without(name)[e]] for name in edit.PRESETS})
 
@@ -523,6 +540,20 @@ def keep_game():
     """Keeps how CS2 looks in the next recordings. Clips that are recorded already stay as they are (see /again)."""
     write_whole(csdm.GAME, game.check(request.get_json()))
     return jsonify(ok=True)
+
+
+def moving():
+    return any(j["kind"] == "move" and j["state"] in ("waiting", "running") for j in jobs)
+
+
+@app.post("/folders")
+def move_folder():
+    """Moves the demos, clips, exports or songs to another folder and keeps them there from then on. path: None for MontCS's own."""
+    asked = request.get_json()
+    if moving():
+        raise ValueError("MontCS is moving your files. Wait until that is done.")
+    kind, target = asked.get("kind"), folders.check(asked.get("kind"), asked.get("path"))
+    return submit("move", f"Moving your {folders.NAMES[kind]}", lambda progress: folders.move(kind, target, progress, stopping), folder=kind)
 
 
 @app.post("/clips/<clip_id>/never")
@@ -702,8 +733,8 @@ def fetch_matches(progress):
             with source.open("rb") as f:
                 demo = DEMOS / f"{hashlib.file_digest(f, 'sha256').hexdigest()}.dem"
             if not demo.exists():
-                source.replace(demo)
-                Path(f"{source}.info").replace(f"{demo}.info")  # csdm reads the match date from it
+                folders.bring(source, demo)
+                folders.bring(Path(f"{source}.info"), Path(f"{demo}.info"))  # csdm reads the match date from it
                 try:
                     csdm.analyse(demo)
                 except (RuntimeError, OSError):
@@ -997,7 +1028,7 @@ def export():
                     "seconds": line["seconds"], **({} if best["style"] else {"look": look_name(body)}), "made": recipe(best, body)}
             (OUT / f"{name}.json").write_text(json.dumps(note))
             for video in made:
-                video.replace(OUT / video.name)
+                folders.bring(video, OUT / video.name)
     return submit("export", "Making your video", task)
 
 
@@ -1063,7 +1094,7 @@ def shrink():
     def task(progress):
         if not target.exists():
             with tempfile.TemporaryDirectory(dir=DATA) as tmp:
-                edit.shrink(source, size, Path(tmp), progress).replace(target)
+                folders.bring(edit.shrink(source, size, Path(tmp), progress), target)
     return submit("shrink", f"Making the {size} MB version", task, file=target.name)
 
 
@@ -1075,10 +1106,11 @@ class Requests(WSGIRequestHandler):
 
 
 if __name__ == "__main__":
-    for folder in ("demos", "analysis", "music", "clips", "out", "preview", "thumbs"):
+    for folder in ("analysis", "preview", "thumbs"):
         (DATA / folder).mkdir(parents=True, exist_ok=True)
     lock = csdm.lock_data()
-    for leftover in [*DATA.glob("tmp*"), *DEMOS.glob("*.part"), *MUSIC.glob("*.part"), *(DATA / "models").glob("*.part"), *DATA.glob("*/*.copy")]:
+    folders.prepare()
+    for leftover in [*DATA.glob("tmp*"), *folders.leftovers(), *(DATA / "models").glob("*.part")]:
         shutil.rmtree(leftover) if leftover.is_dir() else leftover.unlink()
 
     def stop(*_):

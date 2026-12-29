@@ -45,6 +45,7 @@ BASE = {
                {"name": "2026-12-08 20.00 cinematic", "published": False, "clips": [], "files": {"2026-12-08 20.00 cinematic-landscape.mp4": 90_000_000}}],
     "capture": dict.fromkeys(("2k", "3k", "4k", "5k", "smoke", "wallbang"), "all") | {"2k": "headshots"},
     "game": GAME,
+    "folders": [{"kind": k, "path": f"/home/you/.local/share/app.montcs.desktop/library/{k}", "picked": False, "missing": False} for k in ("demos", "clips", "out", "music")],
     "jobs": [], "sizes": [10, 25, 50], "links": True, "licensed": True, "minimum": 61, "maximum": 90, "lengths": [30, 45, 61, 90, 120, 180],
     "effects": {"speed": "Speed changes", "shutter": "Motion blur", "zoom": "Zoom on kills", "shake": "Shake on kills", "flash": "White flashes",
                 "scope": "Scope on kills", "transitions": "Transitions", "color": "Colour grade", "glow": "Glow", "shine": "Shine", "clarity": "Clarity", "vignette": "Dark corners", "sharpen": "Sharpening", "shots": "Gunshot sounds", "killfeed": "Killfeed on vertical", "guncam": "Gun cam on the drop"},
@@ -97,6 +98,8 @@ SCENARIOS = {
     "unrecorded": dict(BASE, clips=[c | {"recorded": c["id"] != "c2", "ready": c["id"] != "c2"} if c["id"][0] == "c" else c for c in clips()]),
     "failed": dict(BASE, clips=clips()),
     "bookends": dict(BASE, clips=clips()),
+    "folders": dict(BASE, songs=[], clips=[], folders=[{"kind": "demos", "path": "/mnt/games/demos", "picked": True, "missing": False}, {"kind": "clips", "path": "/mnt/games/clips", "picked": True, "missing": True}, *BASE["folders"][2:]],
+                    jobs=[{"id": 5, "kind": "move", "folder": "out", "label": "Moving your exports", "state": "failed", "text": "That folder has other files with the same names.", "fraction": None}]),
     "signed-out": dict(BASE, licensed=False, clips=[]),
 }
 scenario = "ready"

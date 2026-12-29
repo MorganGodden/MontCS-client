@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { relaunch } from '@tauri-apps/plugin-process'
 
 export type Next = {
-  kind: 'stopped' | 'starting' | 'signin' | 'job' | 'song' | 'matches' | 'short' | 'record' | 'failed' | 'preparing' | 'ready'
+  kind: 'stopped' | 'starting' | 'signin' | 'job' | 'folder' | 'song' | 'matches' | 'short' | 'record' | 'failed' | 'preparing' | 'ready'
   kicker: string
   title: string       // the headline, where the sentence does not stand in for it
   detail: string      // the standfirst
@@ -19,7 +19,7 @@ export type Next = {
 
 let next: ComputedRef<Next> | null = null
 export function useNextStep() {
-  const { state, draft, problem, stopped, clip, start } = useMontage()
+  const { state, draft, problem, stopped, clip, start, openStep } = useMontage()
   next ??= computed<Next>(() => {
     const s = state.value, d = draft.value, shots = Boolean(d?.shots.length)
     const job = s?.jobs.find((j: any) => j.state === 'running'), waiting = s?.jobs.filter((j: any) => j.state === 'waiting').length
@@ -38,6 +38,11 @@ export function useNextStep() {
       if (job.text?.startsWith('Recording')) detail += ' Leave the CS2 window alone: it closes by itself.'
       if (waiting) detail += ` ${plural(waiting, 'more job')} after this.`
       return { ...n, kind: 'job', kicker: part == null ? job.label : `${job.label} · ${Math.round(part * 100)}%`, title: `${job.label}.`, detail, part, busy: part == null, sentence: shots }
+    }
+    const gone = s.folders.find((f: any) => f.missing)  // before the rest: without it, songs or matches seem to be gone
+    if (gone) {
+      return { ...n, kind: 'folder', kicker: 'A folder is missing', title: 'MontCS cannot find your files.', warn: true,
+        detail: `${gone.path} is not there. Connect its drive, or pick another folder in Settings.`, go: { label: 'Open Settings', run: () => { openStep.value = 'settings' } } }
     }
     if (!s.songs.length) return { ...n, kind: 'song', kicker: 'Before your first video', title: 'Add a song to start.', detail: 'Your clips are cut to its beat, and everything after it is automatic.' }
     if (!s.matches.length) {

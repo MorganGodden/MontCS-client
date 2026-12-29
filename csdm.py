@@ -260,7 +260,9 @@ def write_launcher(size=(1920, 1080)):
     # throws that recording away.
     # CS Demo Manager does not pass MONTCS_DATA on, and inject needs it to find CAMERAS.
     HEADLESS.write_text(f'#!/bin/sh\nMONTCS_DATA={shlex.quote(str(DATA))} {shlex.join(ENGINE)} inject '
-                        f'>>"{DATA / "inject.log"}" 2>&1\n{game}\n')
+                        f'>>"{DATA / "inject.log"}" 2>&1\n'
+                        # Steam's runtime shows CS2 only some of the disk: also the folder picked for the demos
+                        f'export PRESSURE_VESSEL_FILESYSTEMS_RO={shlex.quote(str((DATA / "demos").resolve()))}\n{game}\n')
     HEADLESS.chmod(0o755)
     _use_headless(True)
     return True
@@ -525,7 +527,7 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
     if not restore_settings():  # also refuses here: csdm force-closes a running game
         raise Blocked("CS2 is running. Close it first, recording would force-close your game.")
     ticks = [(f["start"], f["end"]) for f in (s.get("film", s) for s in shots)]  # what CS2 plays
-    out = DATA / "clips/tmp"
+    out = DATA / "clips/.montcs-tmp"  # emptied: a name nobody has in a folder they picked themselves
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     config = {

@@ -76,6 +76,10 @@ try {
   await open('matches'); await check('no matches yet')
   await open('recording'); await check('recording')
   await open('short'); await check('not enough clips')
+  await open('folders'); await check('a folder is missing')
+  await step('the Settings slideover: a folder is missing', () => page.getByRole('button', { name: 'Open Settings' }).click())
+  await page.getByRole('button', { name: 'Change the folder for clips' }).scrollIntoViewIfNeeded()
+  if (shots) await page.screenshot({ path: path.join(shots, 'folders.png') })
   await open('ready'); await check('ready')
   const words = page.locator('aside p button[aria-expanded]')
   for (let i = 0; i < await words.count(); i++) {

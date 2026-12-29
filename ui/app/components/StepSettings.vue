@@ -17,6 +17,20 @@ const now = ref<Settings | null>(null)
 onMounted(() => act(async () => { now.value = await invoke<Settings>('settings') }))
 const change = (key: keyof Settings, on: boolean) => act(async () => { now.value = await invoke<Settings>('set_settings', { [key]: on }) })
 
+// Where demos, clips, exports and songs are kept: the engine moves them (folders.py) as a job, which each row follows.
+const FOLDERS: Record<string, string> = { demos: 'Demos', clips: 'Clips', out: 'Exports', music: 'Songs' }
+const folders = computed(() => (state.value?.folders ?? []).map((f: any) => {
+  const job = state.value.jobs.findLast((j: any) => j.kind === 'move' && j.folder === f.kind)
+  return { ...f, name: FOLDERS[f.kind], job, busy: ['waiting', 'running'].includes(job?.state) }
+}))
+const moving = computed(() => folders.value.some((f: any) => f.busy))
+const moveTo = (kind: string, path: string | null) => act(async () => { await api('/folders', { json: { kind, path } }); await refresh() })
+const pickFolder = (f: any) => act(async () => {
+  // the dialog plugin's own command: its npm package would only wrap this call
+  const path = await invoke<string | null>('plugin:dialog|open', { options: { directory: true, title: `Where to keep your ${f.name.toLowerCase()}` } })
+  if (path) await moveTo(f.kind, path)
+})
+
 const quit = () => act(async () => {
   // the engine finishes a running job first: a recording cut short would leave CS2's settings changed
   const job = state.value?.jobs.find((j: any) => j.state === 'running')
@@ -47,6 +61,25 @@ const quit = () => act(async () => {
     <span class="text-sm text-muted">The preset every video is made with, how CS2 looks while it records, and which clips are captured.</span>
     <UButton variant="outline" class="mt-1.5 h-10 justify-self-start px-4 text-highlighted ring-(--color-outline)" aria-describedby="defaults-label" @click="act(() => invoke('setup'))">Set them up again</UButton>
   </div>
+  <section v-if="now && folders.length" aria-labelledby="folders" class="mb-6 border-b border-default pb-6">
+    <h3 id="folders" class="mb-1.5 text-sm font-medium text-highlighted">Folders</h3>
+    <p class="text-sm text-muted">Where MontCS keeps what it makes. When you change one, the files that are there move along.</p>
+    <ul class="mt-3 grid list-none gap-4 p-0">
+      <li v-for="f in folders" :key="f.kind" class="flex items-start justify-between gap-4">
+        <div class="min-w-0">
+          <span class="text-sm text-highlighted">{{ f.name }}</span>
+          <p class="font-mono text-xs break-all text-muted">{{ f.path }}</p>
+          <p v-if="f.busy" role="status" class="mt-1 text-[13px] text-muted">{{ f.job.state === 'waiting' ? 'Moves after the current job' : `Moving, ${Math.round((f.job.fraction ?? 0) * 100)}%` }}</p>
+          <p v-else-if="f.job?.state === 'failed'" role="alert" class="mt-1 text-[13px] text-error">{{ f.job.text }}</p>
+          <p v-if="f.missing && !f.busy" role="alert" class="mt-1 text-[13px] text-error">This folder is not there. Connect its drive, or change it to where the files are now.</p>
+        </div>
+        <div class="flex shrink-0 gap-2">
+          <UButton v-if="f.picked" variant="link" :disabled="moving" :aria-label="`Use the default folder for ${f.name.toLowerCase()}`" @click="moveTo(f.kind, null)">Use the default</UButton>
+          <UButton variant="outline" class="text-highlighted ring-(--color-outline)" :disabled="moving" :aria-label="`Change the folder for ${f.name.toLowerCase()}`" @click="pickFolder(f)">Change</UButton>
+        </div>
+      </li>
+    </ul>
+  </section>
   <div v-if="now" class="space-y-6">
     <USwitch
       :model-value="now.ask" label="Ask to record my highlights when I close CS2"

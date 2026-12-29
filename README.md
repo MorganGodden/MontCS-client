@@ -12,7 +12,7 @@ git clone https://github.com/MorganGodden/MontCS-client && cd MontCS-client
 npm --prefix ui exec -- tauri dev   # the MontCS window; the page reloads on every change
 ```
 
-Your Steam account is read from the local Steam install; nothing needs configuring. Everything the app makes (demos, clips, songs, videos) goes in `data/`; installed copies use `~/.local/share/app.montcs.desktop/library` instead.
+Your Steam account is read from the local Steam install; nothing needs configuring. Everything the app makes (demos, clips, songs, videos) goes in `data/`; installed copies use `~/.local/share/app.montcs.desktop/library` instead. Settings › Folders keeps the demos, clips, exports or songs in another folder: their files move there, and `data/clips` and the like become links to it (`folders.py`). A picked folder has a `.montcs` file; without it MontCS takes the drive as not connected, says so, and records and exports nothing until it is back or another folder is picked.
 
 The window is a Tauri shell (`src-tauri/`) around the page (`ui/`). It starts the engine, `app.py`, which answers only on 127.0.0.1, on a port the system picks, and only with the token it prints at start-up; the shell hands both to the page. Quitting MontCS closes the engine's stdin: it finishes a running recording, puts your CS2 settings back and stops. Closing the window only hides it while MontCS runs in the background (below).
 

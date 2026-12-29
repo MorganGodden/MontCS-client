@@ -1066,6 +1066,86 @@ def test_library():
             app.PORT = port
 
 
+def test_folders():
+    """Moving a folder takes its files along with their dates, leaves the person's own, and says when its drive is gone."""
+    import app
+    import folders
+    keep, port, library = csdm.DATA, app.PORT, app.library
+    say, going = lambda *a, **k: None, threading.Event()
+    demo = "a" * 64
+
+    def refused(kind, path, why):
+        try:
+            folders.check(kind, path)
+        except ValueError as error:
+            assert why in str(error), error
+        else:
+            raise AssertionError(f"{path} was taken")
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp).resolve()
+        csdm.DATA, app.PORT, app.library = tmp / "data", 5999, lambda: []
+        ask = lambda path, **how: app.app.test_client().open(f"{path}?t={app.TOKEN}", headers={"Host": "127.0.0.1:5999"}, **how)
+        go = lambda kind, path: folders.move(kind, folders.check(kind, path and str(path)), say, going)
+        try:
+            folders.prepare()
+            place, one, two = csdm.DATA / "demos", tmp / "one", tmp / "two"
+            for f in (one, two, tmp / "songs"):
+                f.mkdir()
+            (place / f"{demo}.dem").write_text("demo")
+            os.utime(place / f"{demo}.dem", (1000, 1000))
+            (one / "mine.dem").write_text("the person's own")
+            (one / "other.part").touch()
+            go("demos", one)
+            assert place.resolve() == one and (one / f"{demo}.dem").stat().st_mtime == 1000 and not list(csdm.DATA.glob("demos.*"))
+            assert folders.leftovers() == []  # another program's download is not ours to delete
+            refused("music", str(one), "Your demos are in that folder")
+            refused("demos", str(one), "already in that folder")
+            refused("clips", str(csdm.DATA / "preview"), "not there")
+            refused("clips", str(csdm.DATA), "its own files")
+            refused("clips", None, "already in that folder")
+            # another file by the same name: nothing changes
+            (two / f"{demo}.dem").write_text("not that demo")
+            try:
+                go("demos", two)
+                raise AssertionError("wrote over a file")
+            except RuntimeError as error:
+                assert "same names" in str(error)
+            assert place.resolve() == one and (one / f"{demo}.dem").read_text() == "demo" and (two / f"{demo}.dem").read_text() == "not that demo"
+            (two / f"{demo}.dem").unlink()
+            # as on another drive: copied, with its date
+            link, os.link = os.link, lambda *_: (_ for _ in ()).throw(OSError("another drive"))
+            try:
+                go("demos", two)
+            finally:
+                os.link = link
+            assert (two / f"{demo}.dem").stat().st_mtime == 1000 and sorted(f.name for f in one.iterdir()) == ["mine.dem", "other.part"]
+            # the drive is gone, but its mount point is still there
+            shutil.move(two, tmp / "unplugged")
+            two.mkdir()
+            assert folders.missing("demos") and ask("/state").json["folders"][0] == {"kind": "demos", "path": str(two), "picked": True, "missing": True}
+            for path in ("/draft", "/start", "/export"):
+                assert "demos folder is not there" in ask(path, method="POST", json={}).json["error"]
+            folders.prepare()
+            assert list(two.iterdir()) == []
+            go("demos", tmp / "unplugged")  # where its files are now
+            assert (place / f"{demo}.dem").read_text() == "demo"
+            go("demos", None)
+            assert not place.is_symlink() and [f.name for f in place.iterdir()] == [f"{demo}.dem"] and list((tmp / "unplugged").iterdir()) == []
+            # killed between the two renames
+            place.rename(csdm.DATA / "demos.new")
+            folders.prepare()
+            assert (place / f"{demo}.dem").exists()
+            # closed while moving
+            going.set()
+            try:
+                go("demos", one)
+                raise AssertionError("moved while closing")
+            except RuntimeError:
+                assert not place.is_symlink() and (place / f"{demo}.dem").exists() and not (one / f"{demo}.dem").exists()
+        finally:
+            csdm.DATA, app.PORT, app.library = keep, port, library
+
+
 def test_guncam():
     import guncam
     # the gun camera sits at the player's right shoulder and looks where they look

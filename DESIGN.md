@@ -577,7 +577,7 @@ engine's tests.
   - a clip that is never used; one recorded with other game settings;
   - the library: exports, one from before its details were kept, clips, the clips to capture, filtered, filtered to none, a recording that cannot be
     played, one that cannot be read, a clip that is not recorded, a match opened by its link, songs; empty; and in the smallest window;
-  - the Settings slideover, and with both formats; the presets: one of MontCS's, one of one's own, glow, a loop in a popover, its before, a transition left out, no speed changes, the killfeed, a
+  - a folder that is missing, in the column and in Settings; the Settings slideover, and with both formats; the presets: one of MontCS's, one of one's own, glow, a loop in a popover, its before, a transition left out, no speed changes, the killfeed, a
     name MontCS keeps, adding a shared one, one that cannot be read, and in the smallest window; the preset word's choices;
   - ready, a seam and first run in the smallest window (720×560);
   - the sign-in window, alone and with an error; the prompt window;
