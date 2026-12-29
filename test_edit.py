@@ -742,6 +742,73 @@ def test_engine_lifecycle():
             engine.kill()
 
 
+def test_no_steam():
+    """Without Steam the page still gets its state, which says so, and jobs still run. Once Steam is there, where Debian
+    keeps it, it is found without a restart."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, songs = Path(tmp), Path(tmp) / "my songs"
+        songs.mkdir()
+        engine = subprocess.Popen([sys.executable, str(Path(__file__).parent / "app.py")], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                  env={**os.environ, "HOME": tmp, "MONTCS_DATA": f"{tmp}/data"})
+        try:
+            ready = json.loads(engine.stdout.readline())
+
+            def ask(path, body=None):
+                return json.load(urllib.request.urlopen(urllib.request.Request(
+                    f"http://127.0.0.1:{ready['port']}{path}?t={ready['token']}", json.dumps(body).encode() if body else None,
+                    {"Content-Type": "application/json"})))
+            assert "Install Steam" in ask("/state")["steam"]
+            time.sleep(3)  # the worker looks for something to do after 2
+            ask("/folders", {"kind": "music", "path": str(songs)})
+            until = time.monotonic() + 10
+            while (job := ask("/state")["jobs"][-1])["state"] != "done":
+                assert time.monotonic() < until, job
+                time.sleep(.2)
+            steam = home / ".steam/debian-installation"
+            (steam / "config").mkdir(parents=True)
+            (steam / "config/loginusers.vdf").write_text('"users" { "76561198000000001" { "Timestamp" "1" } }')
+            (home / ".steam/steam").symlink_to(steam)
+            assert ask("/state")["steam"] == ""
+        finally:
+            engine.kill()
+
+
+def test_outside():
+    """Programs of the system get the environment from before the AppImage and PyInstaller changed it."""
+    app = "/tmp/.mount_MontCSx"
+    assert csdm.outside({
+        "APPDIR": app, "APPIMAGE": "/home/a/MontCS.AppImage", "HOME": "/home/a", "PATH": f"{app}/usr/bin/:{app}/bin/:/home/a/bin:/usr/bin",
+        "LD_LIBRARY_PATH": f"{app}/engine/_internal:{app}/usr/lib/:/opt/cuda", "LD_LIBRARY_PATH_ORIG": f"{app}/usr/lib/:/opt/cuda",
+        "PYTHONHOME": f"{app}/usr/", "GST_PLUGIN_SYSTEM_PATH": f"{app}/usr/lib/gstreamer:", "XDG_DATA_DIRS": f"{app}/usr/share/:/usr/share",
+    }) == {"HOME": "/home/a", "PATH": "/home/a/bin:/usr/bin", "LD_LIBRARY_PATH": "/opt/cuda", "XDG_DATA_DIRS": "/usr/share"}
+    assert csdm.outside({"HOME": "/home/a", "LD_LIBRARY_PATH": "/usr/share/montcs/engine/_internal"}) == {"HOME": "/home/a"}  # the deb
+
+
+def test_song_download():
+    """A downloaded song is converted with the ffmpeg that comes with the app: most PCs have none on the PATH."""
+    import app
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "sine=duration=2", f"{tmp}/song.wav"], check=True)
+        served = subprocess.Popen([sys.executable, "-u", "-m", "http.server", "0", "--bind", "127.0.0.1", "-d", tmp],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try:
+            port = re.search(r"port (\d+)", served.stdout.readline())[1]
+            got = subprocess.run([*app.YTDLP, "-x", "--audio-format", "m4a", "-o", f"{tmp}/made.%(ext)s", f"http://127.0.0.1:{port}/song.wav"],
+                                 capture_output=True, text=True, env={**os.environ, "PATH": "/nowhere"})
+            assert (Path(tmp) / "made.m4a").exists(), got.stderr
+        finally:
+            served.kill()
+
+
+def test_certificates():
+    """https works where OpenSSL finds no certificates of the system, as in the packaged engine on Arch or Fedora."""
+    check = "import csdm, urllib.request as u; https = next(h for h in u._opener.handlers if isinstance(h, u.HTTPSHandler)); " \
+            "assert https._context.cert_store_stats()['x509_ca'] > 50 and https._context.check_hostname"
+    subprocess.run([sys.executable, "-c", check], cwd=Path(__file__).parent, check=True,
+                   env={**os.environ, "SSL_CERT_FILE": "/nowhere", "SSL_CERT_DIR": "/nowhere"})
+
+
 def test_cs2_watch():
     """Asks after the player closes a CS2 they played in; not after a short run, a recording's or a headless one's."""
     played = csdm.PLAYED

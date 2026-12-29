@@ -6,6 +6,7 @@ import os
 import re
 import shlex
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -14,9 +15,31 @@ import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
+import certifi
+
 import game
 
 FROZEN = getattr(sys, "frozen", False)  # the PyInstaller build the app ships
+
+
+def outside(env):
+    """The environment as it was before the packaged app added its own libraries and settings to it. The system's programs
+    must not get those: bash, gamescope and ffmpeg crash with the app's older libraries."""
+    env = {k: v for k, v in env.items() if k not in ("LD_LIBRARY_PATH", "LD_LIBRARY_PATH_ORIG", "APPIMAGE")} | (
+        {"LD_LIBRARY_PATH": env["LD_LIBRARY_PATH_ORIG"]} if "LD_LIBRARY_PATH_ORIG" in env else {})  # PyInstaller keeps it there
+    if inside := env.get("APPDIR"):  # an AppImage: its start script puts folders of its own first in many lists
+        for name in [k for k, v in env.items() if inside in v]:
+            env[name] = ":".join(part for part in env[name].split(":") if part and not part.startswith(inside))
+            if not env[name]:
+                del env[name]
+    return env
+
+
+if FROZEN:  # before anything is started; this process has its libraries already, and the engine's own commands add theirs again
+    kept = outside(os.environ)
+    os.environ.clear()
+    os.environ.update(kept)
+
 ROOT = Path(sys.executable).parent if FROZEN else Path(__file__).parent  # where vendor/ is
 DATA = Path(os.environ.get("MONTCS_DATA") or ROOT / "data")  # the shell passes the user's app data folder
 ENGINE = [sys.executable] if FROZEN else [sys.executable, str(ROOT / "app.py")]  # app.py, to run its subcommands
@@ -25,7 +48,13 @@ ANALYSER = ROOT / "vendor/csdm/resources/static/csda"  # what CS Demo Manager re
 # The LGPL build setup.sh downloads, so the app never depends on GPL-only parts; PATH's only when it is missing.
 CLANS = ROOT / "vendor/clans/montcs-clans"  # clans/: reads the players' clan tags
 FFMPEG, FFPROBE = (str(f) if (f := ROOT / "vendor/ffmpeg/bin" / name).exists() else name for name in ("ffmpeg", "ffprobe"))
-STEAM = Path.home() / ".local/share/Steam"
+# The packaged engine's OpenSSL looks for certificates where the machine it was built on (Ubuntu) keeps them, and finds
+# none on Arch or Fedora. So every https request also trusts the list that comes with the app.
+TLS = ssl.create_default_context()
+TLS.load_verify_locations(certifi.where())
+urllib.request.install_opener(urllib.request.build_opener(urllib.request.HTTPSHandler(context=TLS)))
+# In the order CS Demo Manager looks, so both use the same one: Steam links the first to wherever it is installed.
+STEAM = next((p for p in (Path.home() / ".steam/steam", Path.home() / ".local/share/Steam") if p.exists()), Path.home() / ".steam/steam")
 BACKUP = DATA / "cfg-backup"
 CSDM_SETTINGS = Path.home() / ".config/csdm/settings.json"
 HIDDEN = DATA / "steam-invisible"  # there while we keep the player invisible to friends during a recording
@@ -82,8 +111,10 @@ def model(name):
 
 def steam_id():
     """SteamID64 of the most recent login on this machine."""
-    text = (STEAM / "config/loginusers.vdf").read_text()
-    users = re.findall(r'"(7656119\d{10})"\s*\{(.*?)\}', text, re.S)
+    file = STEAM / "config/loginusers.vdf"
+    users = re.findall(r'"(7656119\d{10})"\s*\{(.*?)\}', file.read_text() if file.exists() else "", re.S)
+    if not users:
+        raise RuntimeError("Install Steam and sign in to it, then MontCS goes on by itself. It does not work with the Flatpak or Snap version of Steam.")
     return max(users, key=lambda u: int((re.search(r'"timestamp"\s+"(\d+)"', u[1], re.I) or [0, 0])[1]))[0]
 
 
@@ -92,12 +123,12 @@ def cfg_dir():
 
 
 def game_dir():
-    text = (STEAM / "steamapps/libraryfolders.vdf").read_text()
-    for lib in re.findall(r'"path"\s+"([^"]+)"', text):
+    file = STEAM / "steamapps/libraryfolders.vdf"
+    for lib in re.findall(r'"path"\s+"([^"]+)"', file.read_text() if file.exists() else ""):
         path = Path(lib) / "steamapps/common/Counter-Strike Global Offensive/game/csgo"
         if path.is_dir():
             return path
-    raise RuntimeError("CS2 was not found in any Steam library")
+    raise RuntimeError("MontCS cannot find CS2. Install it in Steam, then try again.")
 
 
 def cs2_running():

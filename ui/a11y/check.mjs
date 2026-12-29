@@ -76,6 +76,7 @@ try {
   await open('matches'); await check('no matches yet')
   await open('recording'); await check('recording')
   await open('short'); await check('not enough clips')
+  await open('steam'); await check('Steam is missing')
   await open('folders'); await check('a folder is missing')
   await step('the Settings slideover: a folder is missing', () => page.getByRole('button', { name: 'Open Settings' }).click())
   await page.getByRole('button', { name: 'Change the folder for clips' }).scrollIntoViewIfNeeded()

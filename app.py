@@ -64,7 +64,8 @@ AUDIO_TYPES = {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".opus", ".webm", ".aac"
 # shortcut: kept for the Linux release only; needs a legal check and the payment provider's OK before a wider launch.
 JS = next((name for name in ("node", "deno") if shutil.which(name)), None)
 LINKS = bool(JS) and importlib.util.find_spec("yt_dlp") is not None
-YTDLP = [*csdm.ENGINE, "yt-dlp", "--js-runtimes", str(JS), "--no-playlist", "--no-progress", "--no-warnings"]
+YTDLP = [*csdm.ENGINE, "yt-dlp", "--js-runtimes", str(JS), "--no-playlist", "--no-progress", "--no-warnings",
+         "--ffmpeg-location", shutil.which(csdm.FFMPEG) or csdm.FFMPEG]  # it converts songs, and only looks on the PATH
 
 app = Flask(__name__)
 work = queue.Queue()
@@ -107,10 +108,14 @@ def worker():
         try:
             item = work.get(timeout=2)
         except queue.Empty:
-            # A recording cut short by a crash is cleaned up here, as soon as CS2 is closed.
-            settings_ok = settings_ok or csdm.restore_settings() and not csdm.HIDDEN.exists()  # that waits for Steam
-            if not folders.why_missing() and (todo := [c for c in library() if needs_preview(c)]):
-                submit("preview", "Preparing the preview", lambda progress: prepare_previews(todo, progress))
+            try:
+                # A recording cut short by a crash is cleaned up here, as soon as CS2 is closed.
+                with suppress(RuntimeError):  # no Steam or CS2 yet: the page or the job that needs it says so
+                    settings_ok = settings_ok or csdm.restore_settings() and not csdm.HIDDEN.exists()  # that waits for Steam
+                if not folders.why_missing() and (todo := [c for c in library() if needs_preview(c)]):
+                    submit("preview", "Preparing the preview", lambda progress: prepare_previews(todo, progress))
+            except Exception:  # must not end the worker: no job would ever run again
+                traceback.print_exc()
             continue
         if item is None:
             return
@@ -151,7 +156,18 @@ def match_clips(demo, _modified, me):
             "score": [team["score"] for team in teams] if mine else None, "code": m["shareCode"]}
 
 
+def why_no_steam():
+    """What to tell the person when Steam is not there or nobody has signed in to it, or an empty string."""
+    try:
+        csdm.steam_id()
+    except RuntimeError as error:
+        return str(error)
+    return ""
+
+
 def matches():
+    if why_no_steam():
+        return []
     me = csdm.steam_id()
     files = [f for f in (DATA / "analysis").glob("*.json") if (DEMOS / f"{f.stem}.dem").exists()]
     return sorted((match_clips(f.stem, f.stat().st_mtime, me) for f in files), key=lambda m: m["date"], reverse=True)
@@ -493,7 +509,7 @@ def state():
                 "ready": fresh(PREVIEW / f"{c['id']}.mp4", c["clip"]), "failed": (c["id"], None) in broken} for c in library()]
     return jsonify(clips=clips, copies=copies(), matches=[{k: m[k] for k in m if k != "clips"} for m in matches()], songs=songs(),
                    videos=[{k: v[k] for k in v if k != "made"} for v in videos()], jobs=[job_view(j) for j in jobs[-12:]], sizes=SIZES, effects=edit.EFFECTS, moves=moves.MOVES, ordinary=ORDINARY_NAMES,
-                   folders=folders.view(), shapes=edit.SHAPES, angles=guncam.NAMES, links=LINKS, licensed=remote.licensed(),
+                   folders=folders.view(), steam=why_no_steam(), shapes=edit.SHAPES, angles=guncam.NAMES, links=LINKS, licensed=remote.licensed(),
                    minimum=edit.MIN_SECONDS, maximum=edit.MAX_SECONDS, lengths=edit.LENGTHS, looks=edit.LOOKS, timings=edit.TIMINGS, capture=capture(), game=csdm.game_settings(),
                    styles={name: [e for e in edit.EFFECTS if edit.preset_without(name)[e]] for name in edit.PRESETS})
 

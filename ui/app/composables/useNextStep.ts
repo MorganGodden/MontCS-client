@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { relaunch } from '@tauri-apps/plugin-process'
 
 export type Next = {
-  kind: 'stopped' | 'starting' | 'signin' | 'job' | 'folder' | 'song' | 'matches' | 'short' | 'record' | 'failed' | 'preparing' | 'ready'
+  kind: 'stopped' | 'starting' | 'signin' | 'job' | 'steam' | 'folder' | 'song' | 'matches' | 'short' | 'record' | 'failed' | 'preparing' | 'ready'
   kicker: string
   title: string       // the headline, where the sentence does not stand in for it
   detail: string      // the standfirst
@@ -39,6 +39,7 @@ export function useNextStep() {
       if (waiting) detail += ` ${plural(waiting, 'more job')} after this.`
       return { ...n, kind: 'job', kicker: part == null ? job.label : `${job.label} · ${Math.round(part * 100)}%`, title: `${job.label}.`, detail, part, busy: part == null, sentence: shots }
     }
+    if (s.steam) return { ...n, kind: 'steam', kicker: 'Steam is missing', title: 'MontCS cannot find Steam.', detail: s.steam, warn: true }
     const gone = s.folders.find((f: any) => f.missing)  // before the rest: without it, songs or matches seem to be gone
     if (gone) {
       return { ...n, kind: 'folder', kicker: 'A folder is missing', title: 'MontCS cannot find your files.', warn: true,
