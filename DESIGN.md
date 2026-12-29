@@ -446,6 +446,21 @@ The WebGL2 sticker, `ui/app/utils/sticker.ts`, plain WebGL2 with no library:
 - **Its name:** the outer element has `role="img"` and the label "MontCS"; the SVG and the canvas are `aria-hidden`.
   In the prompt, where a visually hidden `<h1>` names the window, it is all `aria-hidden`.
 
+### The icon
+
+The icon of the app, its tray and the website's tab is the signature's M as a sticker of its own, with no tile behind it:
+the same gold, black outline and paper edge.
+
+- **The letter** is made 1.4 times as wide: cut out alone, the signature's M reads as an H. Its legs are moved apart and
+  the middle dips between them; the strokes, feet and lean are the signature's. The brushed grain is left out, because at
+  this size it looks like scratches.
+- **Two drawings,** in `src-tauri/`: `app-icon.svg` for 48px and up, and `app-icon-small.svg` for 32px and less, with
+  heavier strokes, flat gold and no paper edge. `app-icon.png` is the first at 1024px, as Chromium draws it.
+- **The files** are made from them, in `src-tauri/`. `tauri icon app-icon.png` makes all of `icons/` (leave out its
+  `android/` and `ios/`). Then `tauri icon app-icon-small.svg -p 32 -p 128` into another folder makes `icons/32x32.png`,
+  which is also the window's and the tray's, and `icon.png` in `ui/public/` and in the website's `public/` (the 128px one).
+- **It is only an icon.** On a page or in a window, MontCS is the whole signature.
+
 ## Parts
 
 Use Nuxt UI components in these variants. Shared `ui` presets go in `ui/app/app.config.ts`, not in each use.

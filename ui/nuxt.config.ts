@@ -9,7 +9,7 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
   app: { head: {
     title: 'MontCS', htmlAttrs: { lang: 'en' },
-    link: [{ rel: 'icon', href: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#0c0c0e"/><circle cx="8" cy="8" r="4" fill="#ff6a1a"/></svg>')}` }],
+    link: [{ rel: 'icon', type: 'image/png', href: '/icon.png' }],
   } },
   colorMode: { preference: 'dark' },
   // The app has no icon server, so the icons Nuxt UI uses here go in the bundle
