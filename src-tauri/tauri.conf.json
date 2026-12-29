@@ -51,11 +51,13 @@
     ],
     "linux": {
       "appimage": {
+        "bundleMediaFramework": true,
         "files": {
           "usr/share/montcs/engine": "engine"
         }
       },
       "deb": {
+        "depends": ["gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav"],
         "files": {
           "/usr/share/montcs/engine": "engine"
         }

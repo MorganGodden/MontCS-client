@@ -16,5 +16,17 @@ print(json.dumps({"bundle": {"createUpdaterArtifacts": True}, "plugins": {"updat
     "pubkey": os.environ["UPDATER_PUBKEY"], "endpoints": [server + "/v1/update/{{target}}/{{arch}}/{{current_version}}"],
     **({"dangerousInsecureTransportProtocol": True} if server.startswith("http://127.0.0.1") else {})}}}))')
 fi
+# WebKit plays songs and clips with GStreamer's plugins, and its page crashes without them, so the AppImage brings them
+# (bundleMediaFramework). Only those it needs: some of the others bring libraries that break the system's own programs.
+GST=/usr/lib/$(uname -m)-linux-gnu/gstreamer-1.0
+[ -d "$GST" ] || GST=/usr/lib/gstreamer-1.0
+export GSTREAMER_PLUGINS_DIR="$PWD/src-tauri/target/gstreamer-plugins"
+rm -rf "$GSTREAMER_PLUGINS_DIR"
+mkdir -p "$GSTREAMER_PLUGINS_DIR"
+for plugin in coreelements app playback typefindfunctions gio autodetect audioconvert audioresample audiomixer audioparsers \
+  audiofx volume interleave videoconvert videoscale videorate videoparsersbad isomp4 matroska ogg opus opusparse vorbis flac \
+  mpg123 id3demux wavparse libav opengl pulseaudio alsa; do
+  cp "$GST/libgst$plugin.so" "$GSTREAMER_PLUGINS_DIR"
+done
 ./scripts/build-engine.sh
 npm --prefix ui exec -- tauri build --config "$CONFIG"
