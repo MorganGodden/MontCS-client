@@ -105,6 +105,7 @@ async function offerUpdate() {
 }
 const askToInstall = (title: string, description?: string) => toast?.add({ title, description, duration: 0, actions: [{ label: 'Install and restart', onClick: installUpdate }] })
 async function installUpdate() {
+  if (!downloaded) update = await check().catch(() => null) ?? update  // the one offered can be days old, and gone from the server
   const { version } = update!, id = Symbol()
   let title = `MontCS ${version} is downloaded`, why: string | undefined, size = 0, got = 0
   // Cancel only drops the restart: the download goes on out of sight, and is offered again once it is there

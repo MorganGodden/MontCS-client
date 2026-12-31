@@ -383,16 +383,16 @@ try {
   if (await page.getByRole('progressbar', { name: 'Downloading MontCS 0.2.0' }).getAttribute('aria-valuenow') !== '42') { failed++; console.log('✗ the download does not show how far it is') }
   await become('song')
   await step('an update that waits for a job', async () => { await page.evaluate(() => window.downloaded()); await page.getByText('Install it when the current job is done.').first().waitFor({ timeout: 3000 }) })
-  if (await told() !== 'check,check,download') { failed++; console.log('✗ an update does not wait for the job', await told()) }
+  if (await told() !== 'check,check,check,download') { failed++; console.log('✗ an update does not wait for the job', await told()) }
   await fetch(BASE + '/scenario', { method: 'POST', body: JSON.stringify({ name: 'ready' }) })
   await install().click(); await page.waitForTimeout(500)
-  if (await told() !== 'check,check,download,install,exit100') { failed++; console.log('✗ an update is not installed after the job, or downloaded twice', await told()) }
+  if (await told() !== 'check,check,check,download,install,exit100') { failed++; console.log('✗ an update is not installed after the job, or downloaded twice', await told()) }
   await open('ready', 'main', { width: 720, height: 560 }, false, true)
   await page.clock.fastForward('01:00:00'); await install().click()
   await step('an update is downloading, in the smallest window', () => page.getByRole('progressbar', { name: 'Downloading MontCS 0.2.0' }).waitFor({ timeout: 3000 }))
   await page.getByRole('button', { name: 'Cancel: Downloading MontCS 0.2.0' }).click(); await page.waitForTimeout(500)
   await page.evaluate(() => window.downloaded()); await install().waitFor({ timeout: 3000 })
-  if (await told() !== 'check,check,download') { failed++; console.log('✗ an update restarts MontCS after it was cancelled', await told()) }
+  if (await told() !== 'check,check,check,download') { failed++; console.log('✗ an update restarts MontCS after it was cancelled', await told()) }
   // with motion, the signature is the WebGL sticker (where the browser has WebGL2; otherwise the SVG again)
   await open('ready', 'main', undefined, true)
   await page.locator('header canvas').waitFor({ state: 'visible', timeout: 5000 }).catch(() => console.log('    (no WebGL2 here: the SVG signature)'))
