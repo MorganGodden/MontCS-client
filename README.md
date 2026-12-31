@@ -35,7 +35,7 @@ Make the updater key once, yourself, and keep the private half only in those sec
 npm --prefix ui exec -- tauri signer generate -w ~/montcs-updater.key   # asks for a password; prints the public key
 ```
 
-To publish a release, put the AppImage and its `.sig` in the server's `releases/` folder and update its `latest.json` (see the server's README). Copies with the updater offer it on their next start.
+To publish a release, put the AppImage and its `.sig` in the server's `releases/` folder and update its `latest.json` (see the server's README). Copies with the updater offer it at their next start, or within an hour while they run.
 
 ## Run
 

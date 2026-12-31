@@ -4,7 +4,7 @@
   "description": "What the MontCS page may ask of the shell: where the engine is, saving a video, its settings, full screen, asking before it deletes something, picking a folder, restarting, quitting, updating, the sign-in and setup windows.",
   "windows": ["main"],
   "permissions": [
-    "core:default", "core:window:allow-set-fullscreen", "process:allow-restart", "process:allow-exit", "updater:default", "dialog:allow-message", "dialog:allow-open",
+    "core:default", "core:window:allow-set-fullscreen", "process:allow-exit", "updater:default", "dialog:allow-message", "dialog:allow-open",
     "allow-engine", "allow-save-video", "allow-settings", "allow-set-settings", "allow-sign-in", "allow-setup"
   ]
 }

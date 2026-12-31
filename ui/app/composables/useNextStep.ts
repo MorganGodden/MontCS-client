@@ -1,6 +1,5 @@
 // The state of things, in words, for the column's kicker and headline and the masthead's Export (DESIGN.md, States).
 import { invoke } from '@tauri-apps/api/core'
-import { relaunch } from '@tauri-apps/plugin-process'
 
 export type Next = {
   kind: 'stopped' | 'starting' | 'signin' | 'job' | 'steam' | 'folder' | 'song' | 'matches' | 'short' | 'record' | 'failed' | 'preparing' | 'ready'
@@ -24,7 +23,7 @@ export function useNextStep() {
     const s = state.value, d = draft.value, shots = Boolean(d?.shots.length)
     const job = s?.jobs.find((j: any) => j.state === 'running'), waiting = s?.jobs.filter((j: any) => j.state === 'waiting').length
     const n: Next = { kind: 'starting', kicker: '', title: '', detail: '', part: null, busy: false, warn: false, go: null, more: null, job, ready: false, sentence: false }
-    if (stopped.value) return { ...n, kind: 'stopped', kicker: 'Stopped', title: 'MontCS stopped working.', detail: stopped.value, go: { label: 'Restart', run: () => relaunch() } }
+    if (stopped.value) return { ...n, kind: 'stopped', kicker: 'Stopped', title: 'MontCS stopped working.', detail: stopped.value, go: { label: 'Restart', run: () => restart() } }
     if (!s) return { ...n, kicker: 'Starting', title: 'MontCS is starting.', busy: true }
     if (!s.licensed) {
       // the shell shows its sign-in window instead, so this is seen for a moment, or in a plain browser

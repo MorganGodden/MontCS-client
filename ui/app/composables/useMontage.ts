@@ -1,8 +1,8 @@
 // Everything the page knows: what the engine (app.py) reports, the planned video, and what the person decided.
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { relaunch } from '@tauri-apps/plugin-process'
-import { check } from '@tauri-apps/plugin-updater'
+import { exit } from '@tauri-apps/plugin-process'
+import { check, type Update } from '@tauri-apps/plugin-updater'
 import type { Preview } from '~/utils/preview'
 
 const state = shallowRef<any>(null)
@@ -85,19 +85,49 @@ async function connect() {
   await listen('record-highlights', () => ready.then(recordHighlights).catch(() => {}))
   try { await ready } catch (e: any) { stopped.value = String(e) }
 }
-/** Offers a newer MontCS when there is one. Only release builds have the updater; elsewhere check() fails quietly. */
+/** Restarts MontCS once its engine has finished: RESTART in main.rs. Not relaunch(), which does not wait for it. */
+export const restart = () => exit(100)
+
+let update: Update | null = null, downloaded = false
+/** Offers a newer MontCS when there is one, once: app.vue asks every hour. Only release builds have the updater; elsewhere check() fails quietly. */
 async function offerUpdate() {
-  const update = await check().catch(() => null)
-  if (!update) return
-  toast?.add({
-    title: `MontCS ${update.version} is ready to install`, description: update.body, duration: 0,
-    actions: [{ label: 'Install and restart', onClick: () => act(async () => {
-      // a restart in the middle of a recording would leave CS2's settings changed until it finishes
-      if (state.value?.jobs.some((j: any) => j.state === 'running')) throw new Error('Wait until the current job is done, then install the update.')
-      await update.downloadAndInstall()
-      await relaunch()
-    }) }],
-  })
+  if (update) return
+  update = await check().catch(() => null)
+  if (update) askToInstall(`MontCS ${update.version} is ready to install`, update.body)
+}
+const askToInstall = (title: string, description?: string) => toast?.add({ title, description, duration: 0, actions: [{ label: 'Install and restart', onClick: installUpdate }] })
+async function installUpdate() {
+  const { version } = update!, size = ref(0), got = ref(0)
+  let title = `MontCS ${version} is downloaded`, why: string | undefined
+  const doing = `${downloaded ? 'Installing' : 'Downloading'} MontCS ${version}`
+  const progress = () => {
+    const percent = size.value ? Math.floor(got.value / size.value * 100) : 0
+    return h('div', [
+      `${size.value ? `${percent}% of ${Math.round(size.value / 1e6)} MB. ` : ''}MontCS restarts when it is done.`,
+      h('span', { class: 'sr-only', role: 'status' }, `${percent - percent % 25}% downloaded`),  // read out each quarter, not each percent
+      h('div', { 'role': 'progressbar', 'aria-label': doing, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': percent, 'class': 'mt-3 h-0.5 overflow-hidden bg-(--ui-border)' },
+        h('div', { class: 'h-full bg-primary', style: { width: `${percent}%` } })),
+    ])
+  }
+  const note = toast!.add({ title: doing, description: downloaded ? undefined : progress, duration: 0 })
+  try {
+    if (!downloaded) {
+      await update!.download((e) => {
+        if (e.event === 'Started') size.value = e.data.contentLength ?? 0
+        if (e.event === 'Progress') got.value += e.data.chunkLength
+      })
+    }
+    downloaded = true
+    // Asked after the download: a job can start during it. An engine that stopped has none, and the update may be what fixes it.
+    const now = await api('/state').catch(() => null)
+    if (now?.jobs.some((j: any) => ['waiting', 'running'].includes(j.state))) why = 'Install it when the current job is done.'
+    else if (toast!.toasts.value.some(t => t.id === note.id && t.open)) {  // closed meanwhile: a restart would come out of nowhere
+      await update!.install()
+      return await restart()
+    }
+  } catch (e: any) { title = `MontCS ${version} could not be installed`; why = e.message ?? String(e) }  // Tauri's errors are plain text
+  toast!.remove(note.id)
+  askToInstall(title, why)
 }
 // Ask with `await confirm(...)`: in the shell Tauri's dialog plugin answers it later, and a promise always counts as yes.
 async function act(fn: () => unknown) {

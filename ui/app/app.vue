@@ -24,7 +24,7 @@ function dropFiles(e: DragEvent) { if (hasFiles(e)) { e.preventDefault(); over.v
 const signIn = () => { if (shell && state.value?.licensed === false && !document.hidden) invoke('sign_in').catch(() => {}) }
 watch(() => state.value?.licensed, signIn)
 
-let timer: ReturnType<typeof setInterval>
+let timer: ReturnType<typeof setInterval>, updates: ReturnType<typeof setInterval>
 // While the window is hidden (MontCS in the background) the engine is not asked every second; once shown, at once.
 const tick = () => { if (!document.hidden) refresh() }
 const visible = () => { tick(); signIn() }  // asked once each time it is shown, not every second: that would keep taking the focus
@@ -37,10 +37,10 @@ onMounted(async () => {
   await loadPresets().catch(() => {})  // before the first plan, which asks for the default one
   refresh(); timer = setInterval(tick, 1000)
   document.addEventListener('visibilitychange', visible)
-  offerUpdate()
+  offerUpdate(); updates = setInterval(offerUpdate, 3600_000)  // MontCS can stay open for days, or start before the internet is there
   ;(window as any).montage = useMontage()  // for the browser console
 })
-onUnmounted(() => { clearInterval(timer); document.removeEventListener('visibilitychange', visible) })
+onUnmounted(() => { clearInterval(timer); clearInterval(updates); document.removeEventListener('visibilitychange', visible) })
 </script>
 
 <template>

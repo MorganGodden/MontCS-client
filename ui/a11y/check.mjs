@@ -28,12 +28,23 @@ for (let i = 0; ; i++) {
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
 
 /** The Tauri bridge, as the shell gives it to the page: the engine's address, settings, and the window's label. */
-function bridge({ label, base }) {
+function bridge({ label, base, update }) {
+  const asked = window.asked = []  // what the page told the updater and the shell to do
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label }, currentWebview: { windowLabel: label, label } },
     transformCallback() { return Math.floor(Math.random() * 1e9) }, unregisterCallback() {},
-    async invoke(cmd) {
+    async invoke(cmd, args) {
+      if (update && /^plugin:(updater|process)/.test(cmd)) {
+        asked.push(cmd.split('|')[1] + (args?.code ?? ''))
+        if (cmd.endsWith('|check')) return asked.length > 1 ? { rid: 1, currentVersion: '0.1.0', version: '0.2.0', body: 'Faster exports.', rawJson: {} } : null
+        if (cmd.endsWith('|download')) {
+          args.onEvent.onmessage({ event: 'Started', data: { contentLength: 759e6 } })
+          args.onEvent.onmessage({ event: 'Progress', data: { chunkLength: 319e6 } })
+          return new Promise(done => { window.downloaded = () => done(2) })
+        }
+        return null
+      }
       if (cmd === 'engine') return { url: base, token: 'x' }
       if (cmd === 'settings') return { background: true, ask: true, set_up: true, autostart: false }
       if (cmd.startsWith('plugin:updater')) throw new Error('no updater here')
@@ -44,13 +55,14 @@ function bridge({ label, base }) {
 
 let failed = 0, page
 const results = []
-async function open(scenario, label = 'main', size = { width: 1360, height: 900 }, motion = false) {
+async function open(scenario, label = 'main', size = { width: 1360, height: 900 }, motion = false, update = false) {
   await fetch(BASE + '/scenario', { method: 'POST', body: JSON.stringify({ name: scenario }) })
   await page?.context().close()
   const context = await browser.newContext({ viewport: size, reducedMotion: motion ? 'no-preference' : 'reduce' })
   page = await context.newPage()
   page.on('pageerror', e => console.log(`  page error (${scenario}): ${e.message}`))
-  await page.addInitScript(bridge, { label, base: BASE })
+  await page.addInitScript(bridge, { label, base: BASE, update })
+  if (update) await page.clock.install()
   // FONTS_CSS: a stylesheet with the faces, where the build could not bundle them (a machine that cannot reach
   // fonts.google.com); the look then matches the release, which has them
   if (process.env.FONTS_CSS) await page.addInitScript(href => addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href }))), process.env.FONTS_CSS)
@@ -294,6 +306,25 @@ try {
   await step('the setup window: game, in its smallest size', next)
   await step('the setup window: clips, in its smallest size', next)
   await step('the setup window: finish, in its smallest size', next)
+  // an update that came out while MontCS was open, and a job that started while it was downloading
+  await open('ready', 'main', undefined, false, true)
+  const install = () => page.getByRole('button', { name: 'Install and restart' }), told = async () => (await page.evaluate(() => window.asked)).join()
+  if (await install().count()) { failed++; console.log('✗ an update is offered before there is one') }
+  await step('an update is ready', async () => { await page.clock.fastForward('01:00:00'); await install().waitFor({ timeout: 3000 }) })
+  await step('an update is downloading', () => install().click())
+  if (await page.getByRole('progressbar', { name: 'Downloading MontCS 0.2.0' }).getAttribute('aria-valuenow') !== '42') { failed++; console.log('✗ the download does not show how far it is') }
+  await fetch(BASE + '/scenario', { method: 'POST', body: JSON.stringify({ name: 'recording' }) })
+  await step('an update that waits for a job', async () => { await page.evaluate(() => window.downloaded()); await page.getByText('Install it when the current job is done.').first().waitFor({ timeout: 3000 }) })
+  if (await told() !== 'check,check,download') { failed++; console.log('✗ an update does not wait for the job', await told()) }
+  await fetch(BASE + '/scenario', { method: 'POST', body: JSON.stringify({ name: 'ready' }) })
+  await install().click(); await page.waitForTimeout(500)
+  if (await told() !== 'check,check,download,install,exit100') { failed++; console.log('✗ an update is not installed after the job, or downloaded twice', await told()) }
+  await open('ready', 'main', { width: 720, height: 560 }, false, true)
+  await page.clock.fastForward('01:00:00'); await install().click()
+  await step('an update is downloading, in the smallest window', () => page.getByRole('progressbar', { name: 'Downloading MontCS 0.2.0' }).waitFor({ timeout: 3000 }))
+  await page.getByRole('button', { name: 'Close' }).click(); await page.waitForTimeout(500)
+  await page.evaluate(() => window.downloaded()); await install().waitFor({ timeout: 3000 })
+  if (await told() !== 'check,check,download') { failed++; console.log('✗ an update restarts MontCS after its message was closed', await told()) }
   // with motion, the signature is the WebGL sticker (where the browser has WebGL2; otherwise the SVG again)
   await open('ready', 'main', undefined, true)
   await page.locator('header canvas').waitFor({ state: 'visible', timeout: 5000 }).catch(() => console.log('    (no WebGL2 here: the SVG signature)'))

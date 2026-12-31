@@ -75,7 +75,7 @@ Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-
 | A page in the editor's place, under the masthead ([The library](#the-library), [Presets](#presets)) | what needs room: looking through what MontCS keeps, and making presets | changing the video being edited |
 | Slideover (`USlideover`, 560px, serif title) | the app's own options: Settings | changing the video being edited |
 | Menu (`UDropdownMenu`) | options set rarely: View › Safe zones, Full screen | anything needed to finish a video |
-| Toast (`UToast`) | results: an export is done, an update is ready | errors that need an action (they go in the column) |
+| Toast (`UToast`) | results: an export is done, an update is ready (and its download) | errors that need an action (they go in the column) |
 | Small window (prompt, sign-in) | one question or one form: the signature, one sentence, one gold button | more than one task |
 | Medium window (setup, 960×640 down to 760×540) | setting the defaults for every video: the preset, gone through a step at a time, then what is recorded, with examples ([The setup window](#the-setup-window)) | anything about one video |
 
@@ -477,7 +477,7 @@ Use Nuxt UI components in these variants. Shared `ui` presets go in `ui/app/app.
 | Rule | a 1px `border` in Rule | | between regions and groups |
 | Link further in | small outline button, 13 | Outline edge | under choices: Speed, effects and transitions; Open the library |
 | Menu | `UDropdownMenu` with `:modal="false" :portal="false"` | Raised, Strong rule edge | View: Safe zones, Full screen; Add a spare clip |
-| Progress | a `role="progressbar"` with `aria-label`, 2px | a rule that fills | a running job |
+| Progress | a `role="progressbar"` with `aria-label`, 2px | a rule that fills | a running job, an update's download |
 
 Menus are not modal and stay in place in the page: a modal menu hides the rest of the page from screen readers
 while focus can still reach it, and a portalled one sits outside every landmark. axe fails both.

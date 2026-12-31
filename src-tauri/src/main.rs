@@ -25,6 +25,9 @@ use tauri_plugin_dialog::DialogExt;
 
 /// What a login start passes, so the window stays hidden until it is needed.
 const BACKGROUND_ARG: &str = "--background";
+/// The exit code the page asks for a restart with (restart() in useMontage.ts). Tauri's own restart cannot wait for
+/// the engine: it ignores prevent_exit.
+const RESTART: i32 = 100;
 
 #[derive(Default)]
 struct Engine {
@@ -462,9 +465,6 @@ fn main() {
             if let RunEvent::ExitRequested { code, api, .. } = event {
                 let state = app.state::<Engine>();
                 let Some(mut child) = state.child.lock().unwrap().take() else { return };
-                if !matches!(child.try_wait(), Ok(None)) {
-                    return; // already gone
-                }
                 // Wait for the engine: a recording cut short would leave CS2's settings changed.
                 // shortcut: the window is gone meanwhile, and a second launch finds nothing to show; a "finishing" window would fix that.
                 api.prevent_exit();
@@ -476,7 +476,7 @@ fn main() {
                 let app = app.clone();
                 std::thread::spawn(move || {
                     let _ = child.wait();
-                    if code == Some(tauri::RESTART_EXIT_CODE) {
+                    if code == Some(RESTART) {
                         app.restart();
                     } else {
                         app.exit(code.unwrap_or(0));
