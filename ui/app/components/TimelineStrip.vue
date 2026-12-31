@@ -2,7 +2,7 @@
 // The timeline (DESIGN.md, Layout): docked under the stage, edge to edge. Every lane is in the video's time: the
 // ruler (drag to scrub), the clips (click one for its sentence in the column, drag to reorder, a seam for its way in)
 // and the song (drag it, or use the arrow keys, to move the drop a bar at a time).
-const { state, draft, choice, selected, openWord, songInfo, preview, time, span, clip, cut, act, move, nudge, addSpare, moveDrop, plan, openStep, recordAgain, recordingAgain } = useMontage()
+const { state, draft, choice, selected, openWord, songInfo, preview, time, span, clip, cut, act, move, nudge, addSpare, moveDrop, plan, openStep, recordAgain } = useMontage()
 const has = computed(() => Boolean(draft.value?.shots.length && songInfo.value))
 const total = computed(() => span.value[1] - span.value[0])
 /** A label that fits a thin box: 2×, WB (wallbang), SM (smoke). */
@@ -170,7 +170,7 @@ const lane = 'self-center font-serif text-[17px] text-muted italic'
       <span class="shrink-0 text-[13px] text-muted">{{ has ? `${plural(draft.shots.filter((s: any) => !s.part).length, 'clip')}, ${clock(total)}` : 'No clips yet' }}</span>
       <template v-if="old.length">
         <span class="min-w-0 truncate text-[13px] text-warning">{{ old.length }} older {{ old.length === 1 ? 'recording' : 'recordings' }}</span>
-        <UButton class="h-7 shrink-0 text-[13px]" :disabled="recordingAgain" @click="recordAgain(old)">{{ recordingAgain ? 'Recording again' : old.length === 1 ? 'Record it again' : 'Record them again' }}</UButton>
+        <UButton class="h-7 shrink-0 text-[13px]" @click="recordAgain(old)">{{ old.length === 1 ? 'Record it again' : 'Record them again' }}</UButton>
       </template>
       <div v-if="has" class="ms-auto flex shrink-0 items-center gap-2">
         <UDropdownMenu v-if="spares.length" :items="spares" :modal="false" :portal="false" :content="{ align: 'end' }">

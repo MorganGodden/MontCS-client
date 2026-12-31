@@ -35,6 +35,8 @@ function leave() {
   }
 }
 const toggleFull = () => full.value ? leave() : enter()
+const doing = useDoing()
+watch(() => doing.value?.blocks, on => on && leave())  // the title card shows in the window
 
 // In full screen the controls and the pointer go away after a moment of playing without moving the mouse.
 const still = ref(false)

@@ -6,6 +6,8 @@ export const mapName = (map: string) => { const m = map.replace(/^[a-z]+_/, '');
 const killWord = (c: any) => c.tags.includes(`${c.kills}x headshot`) ? 'HS kills' : 'kills'
 export const kills = (c: any) => c.kills === 1 ? (c.tags.includes('wallbang') ? 'Wallbang' : 'Smoke') : `${c.kills} ${killWord(c)}`
 const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
+/** A number as it reads in a headline: "seven", or 12. */
+export const inWords = (n: number) => NUM[n]?.toLowerCase() ?? String(n)
 /** A clip's kills with the number as a word: "Four kills". */
 export const killsInWords = (c: any) => c.kills === 1 ? kills(c) : `${NUM[c.kills] ?? c.kills} ${killWord(c)}`
 /** A clip as a headline: "Four kills with the M4A1-S, on Ancient, round 18." */

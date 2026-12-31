@@ -28,7 +28,7 @@ const formats = computed(() => kinds(picked.value).map(kind => {
   const pick = sizes.find(s => s.value === chosen[file]) ?? sizes.find(s => s.size === 50) ?? sizes[0]!
   // the button follows what the app reports, so it can't get stuck
   const job = state.value.jobs.findLast((j: any) => j.file === pick.value), working = job && ['waiting', 'running'].includes(job.state)
-  return { kind, file, sizes, pick, working, button: !working ? 'Download' : job.state === 'waiting' ? 'Waiting' : `Making it, ${Math.round((job.fraction ?? 0) * 100)}%` }
+  return { kind, file, sizes, pick, working, button: working ? 'Making it' : 'Download' }
 }))
 
 const watching = ref<string | null>(null)  // one at a time

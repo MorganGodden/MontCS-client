@@ -47,7 +47,8 @@ Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-
 
 - Everything is on one surface, ink. 1px rules split the regions. There are no padding wrappers or cards around
   regions, and nothing in a region is boxed again.
-- There is no status bar. The column's kicker carries the state ("Ready to export · 1:04", "Recording · 42%").
+- The column's kicker carries the state of the video ("Ready to export · 1:04"). What MontCS is doing is in the
+  [progress bar](#progress), and nowhere else.
 - Every format being exported shows at once. They sit side by side, fitted into the stage, at their own shapes.
   They never make the window or another region wider.
 - The figure caption names the clip under the playhead in serif italic ("FIG. 4/12 Four kills with the M4A1-S,
@@ -477,7 +478,7 @@ Use Nuxt UI components in these variants. Shared `ui` presets go in `ui/app/app.
 | Rule | a 1px `border` in Rule | | between regions and groups |
 | Link further in | small outline button, 13 | Outline edge | under choices: Speed, effects and transitions; Open the library |
 | Menu | `UDropdownMenu` with `:modal="false" :portal="false"` | Raised, Strong rule edge | View: Safe zones, Full screen; Add a spare clip |
-| Progress | a `role="progressbar"` with `aria-label`, 2px | a rule that fills | a running job, an update's download |
+| Progress | `ProgressRail`: a `role="progressbar"` with `aria-label`; 4px, on the title card 6px | a gold rule that fills; the whole rule, faint and pulsing, when nobody knows how long it takes | only the [progress bar](#progress) |
 
 Menus are not modal and stay in place in the page: a modal menu hides the rest of the page from screen readers
 while focus can still reach it, and a portalled one sits outside every landmark. axe fails both.
@@ -505,9 +506,31 @@ Platform safe zones are data, one entry per platform: name, boxes in per cent, l
 lists it as "Coming later". The overlay is paper at 16% with a dashed edge and a serif label ("TikTok covers
 this").
 
+## Progress
+
+One bar shows everything MontCS is doing, on every page (`ProgressBar`, fed by `useDoing`). No other part shows a
+percentage of its own: the column's thin rule under "Not enough clips yet" is how much of the length there is, not work
+being done. It has two forms, and the job decides which: does the person have to wait for it?
+
+| Form | When | Looks |
+|---|---|---|
+| Title card | recording, getting matches, exporting, moving a folder, installing an update | the whole window: the signature, the last clip recorded (or the one being exported) dimmed behind, the time left as kicker, "Recording seven clips." and the percentage at 96px, one line on what it is at, Cancel, a 6px rule on the bottom edge |
+| Slim bar | adding a song or a demo, a smaller copy, saving a video, downloading an update, preparing the preview | along the bottom of every page, under the timeline: a 4px rule over a 44px row with what it is, what it is at, the percentage and the time left, Cancel |
+
+- **Nothing gets past the title card:** not Escape, a shortcut or a dropped file. Settings, a word's choices and full
+  screen close for it; the page that was open is there again afterwards. The window can still be hidden or closed.
+- **Cancel always works, and says what stays.** What was finished is kept, what was half done is removed. It is an
+  outline button. The title card gives the focus to its headline, not to Cancel, so that an Enter meant for the button
+  before does not press it.
+- **No Cancel** on what MontCS does by itself (the preview, the gun cam: it makes way for anything asked for) and on
+  installing an update, which takes a moment.
+- **The percentage is of the whole job,** by time, and never goes back. No number is shown while it cannot be known.
+- Settings ends above the slim bar, so that Cancel stays in reach.
+- Quitting while something runs asks first ("Quit", "Keep going"), then cancels it.
+
 ## States
 
-Every screen handles each of these.
+Every screen handles each of these. While the title card shows, it covers them.
 
 | State | Kicker | Headline or sentence | Standfirst | Gold button |
 |---|---|---|---|---|
@@ -515,14 +538,14 @@ Every screen handles each of these.
 | Not signed in | none: the sign-in window shows instead | | | |
 | No song | Before your first video | Add a song to start. The song form follows. The stage shows the three steps | Your clips are cut to its beat… | Find song |
 | No matches | Before your first video | Get your matches. | what happens, and to close CS2 first | Start |
-| Working (fetching, recording, preparing) | Recording · 42% | Recording seven clips. | what CS2 is doing, then a 2px progress rule with "3 of 7" and the time left | none |
+| Something is being added, and there is no video yet | One moment | Adding your song. | You can go on when it is done. | none |
 | Not enough clips | Not enough clips yet | the sentence, with the length word in Warning | how many seconds are missing, and what to do | Check for new matches |
 | Ready | Ready to export · 1:04 | the sentence | Play it through, then export it at the top… and how many more clips are not recorded yet, and how long that takes | Export video, in the masthead. In the column, an outline button: "Record 5 more clips", or "Check for new matches" when all are recorded |
-| Exporting | Exporting · 60% | the sentence | progress | none |
+| Updating (a change takes more than 0.4 s to work in) | Updating | the sentence | Your change is being worked in. | none |
 | A job failed | Did not work | what did not work | what to do, in Error | the retry, if there is one |
 | Engine stopped | Stopped | MontCS stopped working. | | Restart |
 
-While a job runs, the sentence still works. Export video stays in the masthead, turned off, with a `title` saying when it will turn on.
+While the slim bar shows, the sentence still works. When Export video is turned off, it has a `title` saying when it will turn on.
 
 ## Words
 
@@ -565,7 +588,7 @@ WCAG 2.2 AA:
   backing, because axe cannot measure text over a picture.
 - **Live text.**
   - The kicker is `role="status"`, and the standfirst is `aria-live="polite"`.
-  - Progress is announced in steps (each clip, each quarter), not each percent.
+  - Progress is announced in steps (each clip, each part of a job), not each percent.
 - **Motion.** `prefers-reduced-motion` is respected. The interface never flashes. The Velocity flash belongs to
   the footage, so it shows only in the picture.
 

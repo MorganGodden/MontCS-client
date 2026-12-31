@@ -6,13 +6,16 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from collections import defaultdict
+from contextlib import suppress
 from pathlib import Path
 
 import certifi
@@ -88,6 +91,44 @@ class Blocked(RuntimeError):
     """Recording cannot start right now; the demo itself is fine."""
 
 
+# --- Cancelling the running job (app.cancel) -----------------------------
+
+cancelled = threading.Event()  # the running job has to end, as soon as that leaves nothing half done
+
+
+class Cancelled(BaseException):
+    """The running job was cancelled. Not an Exception: what takes a failure in its stride must not go on after this."""
+
+
+def go_on():
+    """Between the steps of a job: ends it here when it was cancelled."""
+    if cancelled.is_set():
+        raise Cancelled
+
+
+def run(args, look=None):
+    """subprocess.run for a job's slow programs, with their output as text. A cancelled job ends the program and all it
+    started; look(process), called a few times a second, takes that over for one that has to end in another way."""
+    p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    while True:
+        try:
+            out, err = p.communicate(timeout=0.3)
+        except subprocess.TimeoutExpired:
+            if look:
+                look(p)
+            elif cancelled.is_set():
+                kill_all(p)
+            continue
+        go_on()
+        return subprocess.CompletedProcess(args, p.returncode, out, err)
+
+
+def kill_all(p):
+    """Ends a program run() started, with everything that started in turn."""
+    with suppress(ProcessLookupError):
+        os.killpg(p.pid, signal.SIGKILL)
+
+
 def model(name):
     """The path of a model's weights, downloaded to DATA/models the first time and checked against their hash."""
     path = DATA / "models" / name
@@ -98,6 +139,9 @@ def model(name):
         with urllib.request.urlopen(url, timeout=60) as answer, \
                 tempfile.NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False) as part:
             while chunk := answer.read(1 << 20):
+                if cancelled.is_set():
+                    Path(part.name).unlink()
+                    raise Cancelled
                 found.update(chunk)
                 part.write(chunk)
         if found.hexdigest() != digest:
@@ -241,6 +285,7 @@ def open_steam(progress=lambda text, **_: None, wait=120):
     until = time.monotonic() + wait
     while time.monotonic() < until:
         time.sleep(1)
+        go_on()
         said = log.read_bytes() if log.exists() else b""
         # what it wrote since; Steam starts a new file when this one gets long
         if steam_running() and b"[Logged On" in said[before if len(said) >= before else 0:]:
@@ -328,8 +373,8 @@ def backup_settings():
 
 # --- Demos ---------------------------------------------------------------
 
-def run_csdm(*args):
-    p = subprocess.run([CSDM, *args], capture_output=True, text=True)
+def run_csdm(*args, look=None):
+    p = run([CSDM, *args], look)
     if p.returncode:
         lines = [l for l in (p.stderr + p.stdout).splitlines() if l.strip()]
         raise RuntimeError("CS Demo Manager: " + " / ".join(lines[-4:]))
@@ -356,7 +401,7 @@ def download_latest(folder, known):
     (Path.home() / ".config/csdm").mkdir(parents=True, exist_ok=True)  # csdm expects it to exist
     for name in known:
         (folder / name).touch()  # csdm skips a match when its file is already there
-    p = subprocess.run([CSDM, "dl-valve", "--output", str(folder), "--json"], capture_output=True, text=True)
+    p = run([CSDM, "dl-valve", "--output", str(folder), "--json"])
     try:
         failed = len(json.loads(p.stdout)["failed"])
     except ValueError:  # no report: it never got as far as the match list
@@ -392,8 +437,7 @@ def positions(demo, clips):
     numbers = ("x", "y", "z", "yaw", "pitch", "is alive", "is ducking", "is scoping")
     result = [defaultdict(dict) for _ in clips]
     with tempfile.TemporaryDirectory(dir=DATA) as tmp:  # about 300 MB
-        p = subprocess.run([ANALYSER, f"-demo-path={DATA / f'demos/{demo}.dem'}", f"-output={tmp}", "-format=csv", "-positions"],
-                           capture_output=True, text=True)
+        p = run([ANALYSER, f"-demo-path={DATA / f'demos/{demo}.dem'}", f"-output={tmp}", "-format=csv", "-positions"])
         table = Path(tmp) / f"{demo}_positions.csv"
         if p.returncode or not table.exists():
             raise RuntimeError("The demo's positions could not be read. " + (p.stderr or p.stdout).strip()[-200:])
@@ -501,9 +545,14 @@ def batches(shots, budget_seconds):
     return out
 
 
+def record_seconds(shots):
+    """About how long recording these takes."""
+    return 30 * len({s["demo"] for s in shots}) + 6 * sum(s["end"] - s["start"] for s in shots) / TICK
+
+
 def record(demo, player, shots, progress=lambda text, **_: None, again=False):
     """Record the shots that are not cached yet, or again: all of them, and an old recording stays until its new one is
-    there. CS2 opens, plays the demo and closes."""
+    there. CS2 opens, plays the demo and closes. progress also gets the shot CS2 is at, and how many there were (number)."""
     settings = game_settings()
     todo = [s for s in shots if again or not clip_path(demo, player, s).exists()]
     if not todo:
@@ -516,8 +565,9 @@ def record(demo, player, shots, progress=lambda text, **_: None, again=False):
     cams = [s for s in todo if s.get("cam")]
     tracks = {}
     located = todo if game.needs_positions(settings) else cams
+    rest = record_seconds([{**s, "demo": demo} for s in todo])
     if located:
-        progress("Working out the camera moves" if cams else "Working out where everyone is", expect=15)
+        progress("Working out the camera moves" if cams else "Working out where everyone is", expect=15, later=rest)
     where = {id(s): states for s, states in zip(located, positions(demo, [{**s, "start": s["start"] - guncam.BEFORE} if s.get("cam") == "slow" else s for s in located]))} if located else {}
     if cams:
         for s in cams:
@@ -542,17 +592,36 @@ def record(demo, player, shots, progress=lambda text, **_: None, again=False):
         size = guncam.SIZE
         groups += [(g, guncam.FPS, size) for g in batches([s for s in cams if s["cam"] != "fly"], budget * 1920 * 1080 / size[0] / size[1])]
         groups += [([s], guncam.fly_fps(s["film"]), size) for s in cams if s["cam"] == "fly"]
-    open_steam(progress)
-    for group, fps, size in groups:
-        # measured in headless gamescope: about 25 s to start and close, then 5 s per recorded second
-        # a free camera's recording is rewritten once more afterwards (guncam.steady): about 1.5 s per second
-        progress(f"Recording {len(group)} {'clip' if len(group) == 1 else 'clips'} in CS2",
-                 expect=25 + sum((5 + 1.5 * bool(s.get("cam"))) * (s["end"] - s["start"]) for s in group) / TICK)
-        _record_batch(demo, player, group, tracks, fps, size, settings)
+    open_steam(lambda text, **how: progress(text, later=rest, **how))
+    # measured in headless gamescope: about 25 s to start and close, then 5 s per recorded second
+    # a free camera's recording is rewritten once more afterwards (guncam.steady): about 1.5 s per second
+    takes = lambda group: sum((5 + 1.5 * bool(s.get("cam"))) * (s["end"] - s["start"]) for s in group) / TICK
+    done = 0
+    for n, (group, fps, size) in enumerate(groups):
+        later = sum(25 + takes(g) for g, *_ in groups[n + 1:])
+        progress("Opening CS2", expect=25 + takes(group), later=later, number=done)
+        _record_batch(demo, player, group, tracks, fps, size, settings, lambda at: progress(
+            "Recording in CS2", expect=5 + takes(group[at - 1:]), later=later, number=done + at, shot=group[at - 1]))
+        done += len(group)
 
 
-def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), settings=game.DEFAULT):
-    """tracks: {id(shot): csdm actions}, a free camera's moves and what the game settings need. settings: the same ones."""
+def end_recording():
+    """Ends what a recording has running: its CS2, or the ffmpeg that makes clips of the frames. CS Demo Manager takes that
+    for a failure: it deletes the frames (a GB a second), takes its plugin out of CS2 again, and ends by itself. Ended
+    itself, it leaves that to its background server, which also ends every other ffmpeg on the PC."""
+    ours = []
+    for proc in Path("/proc").iterdir():
+        with suppress(OSError):  # gone in the meantime
+            if proc.name.isdigit() and (proc / "comm").read_text() == "ffmpeg\n" and b".montcs-tmp" in (proc / "cmdline").read_bytes():
+                ours.append(int(proc.name))
+    for pid in [*cs2_runs(), *ours]:
+        with suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+
+def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), settings=game.DEFAULT, at=lambda number: None):
+    """tracks: {id(shot): csdm actions}, a free camera's moves and what the game settings need. settings: the same ones.
+    at: told the number of each shot when CS2 begins it."""
     global recording
     planned = {n: tracks[id(s)] for n, s in enumerate(shots, 1) if tracks.get(id(s))}
     if not restore_settings():  # also refuses here: csdm force-closes a running game
@@ -589,6 +658,18 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
     sink = subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=cs2montage",
                            f"sink_properties=device.description={SILENT}"], capture_output=True, text=True)
     backup_settings()
+    begun, asked = 0, None
+
+    def look(csdm):
+        nonlocal begun, asked
+        if cancelled.is_set():
+            asked = asked or time.monotonic()
+            end_recording()
+            if time.monotonic() - asked > 60:  # it should have ended by now
+                kill_all(csdm)
+        elif (now := min(len(list(game_dir().glob("movie/*/*.wav"))), len(shots))) > begun:  # CS2 starts one with each shot
+            begun = now
+            at(now)
     recording = True  # the CS2 this opens is not the player's: closing it asks nothing (Cs2Watch)
     try:
         if settings["graphics"] == "max":
@@ -602,10 +683,11 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
         convars = cfg_dir() / "cs2_machine_convars.vcfg"
         if sink.returncode == 0 and convars.exists():  # the backup undoes this
             convars.write_text(re.sub(r'("sound_device_override[^"]*"\s+)"[^"]*"', rf'\1"{SILENT}"', convars.read_text()))
-        run_csdm("video", "--config-file", str(config_file))
+        run_csdm("video", "--config-file", str(config_file), look=look)
         if planned and CAMERAS.exists():  # inject() removes it once they are in: this is not what was asked for
             raise RuntimeError(f"The camera moves and game settings did not reach CS2. The reason is in {DATA / 'inject.log'}")
         for n, (s, (start, end)) in enumerate(zip(shots, ticks), 1):
+            go_on()
             # by number: a first-person and a camera recording of the same ticks only differ there
             found = next(out.glob(f"*/sequence-{n}-tick-{start}-to-{end}.mp4"), None)
             if found and s.get("cam"):
@@ -618,7 +700,10 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
     finally:
         recording = False
         CAMERAS.unlink(missing_ok=True)
-        restore_settings()
+        for _ in range(50):  # CS2 can take a moment to be gone, and writes its settings until then
+            if restore_settings():
+                break
+            time.sleep(0.2)
         shutil.rmtree(out, ignore_errors=True)
 
 

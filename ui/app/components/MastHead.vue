@@ -5,7 +5,7 @@ const next = useNextStep()
 const number = computed(() => (state.value?.videos.length ?? 0) + 1)
 const off = computed(() => next.value.kind === 'record' ? 'Ready once its clips are recorded'
   : next.value.kind === 'failed' ? 'Ready once every clip can be shown'
-  : next.value.kind === 'preparing' || next.value.kind === 'job' ? 'Ready once the preview is prepared' : 'Ready once you have a video')
+  : next.value.kind === 'preparing' ? 'Ready once the preview is prepared' : 'Ready once you have a video')
 </script>
 
 <template>

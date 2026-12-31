@@ -4,9 +4,9 @@
 // in the timeline.
 import type { Action, Choice } from '~/utils/choices'
 
-const { state, draft, choice, selected, openWord, openStep, showIn, copying, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, nudge, order, leaveOut, setNever, addSpare, start, presetId, setPreset } = useMontage()
+const { state, draft, choice, selected, openWord, openStep, showIn, clip, cut, plan, length, lengthName, setLength, setCut, setCam, setEmphasis, nudge, order, leaveOut, setNever, addSpare, start, presetId, setPreset } = useMontage()
 const presets = usePresets()
-const next = useNextStep()
+const next = useNextStep(), doing = useDoing()
 const shell = '__TAURI_INTERNALS__' in window
 const CLIP_WORDS = ['into', 'camera', 'angle', 'big']
 // a word of the video's sentence closes when a clip is clicked; the timeline's seams open 'into' themselves
@@ -156,12 +156,12 @@ watch(openWord, async (id) => {
 
 const notes = computed(() => {
   const jobs = state.value?.jobs ?? [], last = jobs.filter((j: any) => ['done', 'failed'].includes(j.state)).at(-1)
-  const items: [string, boolean][] = [...copying.values()].map(text => [text, false])
+  const items: [string, boolean][] = []
   for (const j of jobs) if (j.state === 'failed' && j.id > jobs.at(-1).id - 3) items.push([`${j.label} did not work. ${j.text}`, true])
   if (last?.state === 'done' && last.text) items.push([last.text, false])
   return items
 })
-useHead({ title: () => next.value.job?.fraction != null ? `${Math.round(next.value.job.fraction * 100)}% MontCS` : 'MontCS' })
+useHead({ title: () => doing.value?.fraction != null ? `${Math.round(doing.value.fraction * 100)}% MontCS` : 'MontCS' })
 const word = 'cursor-pointer underline decoration-1 underline-offset-[.15em] transition-colors hover:decoration-primary'
 </script>
 
@@ -210,10 +210,10 @@ const word = 'cursor-pointer underline decoration-1 underline-offset-[.15em] tra
         <WordChoices v-if="panel" id="choices" v-bind="panel" @pick="pick" />
       </template>
       <div
-        v-if="next.part != null || next.busy" role="progressbar" :aria-label="next.kicker" aria-valuemin="0" aria-valuemax="100"
-        :aria-valuenow="next.part == null ? undefined : Math.round(next.part * 100)" class="mt-5.5 h-0.5 overflow-hidden bg-(--ui-border)"
+        v-if="next.part != null" role="progressbar" :aria-label="next.kicker" aria-valuemin="0" aria-valuemax="100"
+        :aria-valuenow="Math.round(next.part * 100)" class="mt-5.5 h-0.5 overflow-hidden bg-(--ui-border)"
       >
-        <div class="h-full" :class="[next.warn ? 'bg-warning' : 'bg-primary', next.busy && 'w-1/3 animate-pulse']" :style="next.busy ? undefined : { width: `${next.part! * 100}%` }" />
+        <div class="h-full bg-warning" :style="{ width: `${next.part * 100}%` }" />
       </div>
       <p v-if="next.detail" aria-live="polite" class="mt-5 max-w-[36ch] text-base leading-relaxed text-pretty" :class="next.warn ? 'text-warning' : 'text-muted'">{{ next.detail }}</p>
       <div v-if="next.kind === 'song'" class="mt-6"><SongForm first /></div>

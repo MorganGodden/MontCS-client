@@ -17,13 +17,11 @@ const now = ref<Settings | null>(null)
 onMounted(() => act(async () => { now.value = await invoke<Settings>('settings') }))
 const change = (key: keyof Settings, on: boolean) => act(async () => { now.value = await invoke<Settings>('set_settings', { [key]: on }) })
 
-// Where demos, clips, exports and songs are kept: the engine moves them (folders.py) as a job, which each row follows.
+// Where demos, clips, exports and songs are kept: the engine moves them (folders.py) as a job, and why one failed shows at its folder.
 const FOLDERS: Record<string, string> = { demos: 'Demos', clips: 'Clips', out: 'Exports', music: 'Songs' }
 const folders = computed(() => (state.value?.folders ?? []).map((f: any) => {
-  const job = state.value.jobs.findLast((j: any) => j.kind === 'move' && j.folder === f.kind)
-  return { ...f, name: FOLDERS[f.kind], job, busy: ['waiting', 'running'].includes(job?.state) }
+  return { ...f, name: FOLDERS[f.kind], job: state.value.jobs.findLast((j: any) => j.kind === 'move' && j.folder === f.kind) }
 }))
-const moving = computed(() => folders.value.some((f: any) => f.busy))
 const moveTo = (kind: string, path: string | null) => act(async () => { await api('/folders', { json: { kind, path } }); await refresh() })
 const pickFolder = (f: any) => act(async () => {
   // the dialog plugin's own command: its npm package would only wrap this call
@@ -31,12 +29,7 @@ const pickFolder = (f: any) => act(async () => {
   if (path) await moveTo(f.kind, path)
 })
 
-const quit = () => act(async () => {
-  // the engine finishes a running job first: a recording cut short would leave CS2's settings changed
-  const job = state.value?.jobs.find((j: any) => j.state === 'running')
-  if (job && !await confirm(`MontCS is busy: ${job.label.toLowerCase()}. It finishes that first, then quits. Quit?`)) return
-  await exit(0)
-})
+const quit = () => act(() => exit(0))  // the shell asks first when that would cancel something (ask_to_quit)
 </script>
 
 <template>
@@ -69,13 +62,12 @@ const quit = () => act(async () => {
         <div class="min-w-0">
           <span class="text-sm text-highlighted">{{ f.name }}</span>
           <p class="font-mono text-xs break-all text-muted">{{ f.path }}</p>
-          <p v-if="f.busy" role="status" class="mt-1 text-[13px] text-muted">{{ f.job.state === 'waiting' ? 'Moves after the current job' : `Moving, ${Math.round((f.job.fraction ?? 0) * 100)}%` }}</p>
-          <p v-else-if="f.job?.state === 'failed'" role="alert" class="mt-1 text-[13px] text-error">{{ f.job.text }}</p>
-          <p v-if="f.missing && !f.busy" role="alert" class="mt-1 text-[13px] text-error">This folder is not there. Connect its drive, or change it to where the files are now.</p>
+          <p v-if="f.job?.state === 'failed'" role="alert" class="mt-1 text-[13px] text-error">{{ f.job.text }}</p>
+          <p v-if="f.missing" role="alert" class="mt-1 text-[13px] text-error">This folder is not there. Connect its drive, or change it to where the files are now.</p>
         </div>
         <div class="flex shrink-0 gap-2">
-          <UButton v-if="f.picked" variant="link" :disabled="moving" :aria-label="`Use the default folder for ${f.name.toLowerCase()}`" @click="moveTo(f.kind, null)">Use the default</UButton>
-          <UButton variant="outline" class="text-highlighted ring-(--color-outline)" :disabled="moving" :aria-label="`Change the folder for ${f.name.toLowerCase()}`" @click="pickFolder(f)">Change</UButton>
+          <UButton v-if="f.picked" variant="link" :aria-label="`Use the default folder for ${f.name.toLowerCase()}`" @click="moveTo(f.kind, null)">Use the default</UButton>
+          <UButton variant="outline" class="text-highlighted ring-(--color-outline)" :aria-label="`Change the folder for ${f.name.toLowerCase()}`" @click="pickFolder(f)">Change</UButton>
         </div>
       </li>
     </ul>

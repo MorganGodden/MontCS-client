@@ -87,9 +87,9 @@ def check(kind, path):
     return target
 
 
-def move(kind, target, progress, stopping):
+def move(kind, target, progress):
     """Moves a folder's files to target (as check() gives it) and uses that from then on. The old files go last, so
-    whatever happens, everything is in the place that is used. From a missing folder nothing moves: only the place changes."""
+    whatever happens, also when progress ends it (csdm.Cancelled), everything is in the place that is used. From a missing folder nothing moves: only the place changes."""
     name, place, new = NAMES[kind], csdm.DATA / kind, csdm.DATA / f"{kind}.new"
     files, source = ours(kind), place.resolve()
     if new.is_symlink():  # from a move that was cut short
@@ -102,10 +102,9 @@ def move(kind, target, progress, stopping):
     sizes = {f: f.stat().st_size for f in files}
     done, made = 0, []
     try:
-        for f in files:
-            if stopping.is_set():
-                raise RuntimeError(f"MontCS was closed. Your {name} are still where they were.")
-            progress(f"Moving your {name}", fraction=done / max(sum(sizes.values()), 1))
+        whole = max(sum(sizes.values()), 1)
+        for n, f in enumerate(files):
+            progress(f"{n} of {len(files)} files are in the new folder", fraction=done / whole, expect=whole / 2e8)
             if not (to := new / f.name).exists():
                 made.append(to)
                 bring(f, to)

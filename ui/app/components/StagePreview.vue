@@ -5,7 +5,7 @@ import { Preview } from '~/utils/preview'
 import { SAFE_ZONES } from '~/utils/zones'
 
 const { draft, formats, time, span, playState, clip, preview, volume, safeZones, openStep } = useMontage()
-const next = useNextStep()
+const next = useNextStep(), doing = useDoing()
 const tall = useTemplateRef<any>('tall'), wide = useTemplateRef<any>('wide')
 const shows = (format: string) => formats.value.includes(format)
 
@@ -55,9 +55,9 @@ const view = computed(() => [
       checked: safeZones.value === z.id, onUpdateChecked: () => { safeZones.value = z.id } }))],
   [{ label: 'Full screen', kbds: ['f'], onSelect: fullScreen }],
 ])
-/** F: full screen, unless typing or in the library, which covers the pictures */
+/** F: full screen, unless typing, or while something covers the pictures */
 function key(e: KeyboardEvent) {
-  if (e.key !== 'f' || openStep.value === 'library' || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]')) return
+  if (e.key !== 'f' || openStep.value || doing.value?.blocks || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]')) return
   if (draft.value?.shots.length) { e.preventDefault(); fullScreen() }
 }
 const firstRun = computed(() => !draft.value?.shots.length && ['song', 'matches'].includes(next.value.kind))

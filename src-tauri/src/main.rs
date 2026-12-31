@@ -1,5 +1,6 @@
 // The MontCS window. It starts the engine (app.py, frozen in releases), tells the page where it answers, and stops
-// it by closing its stdin: the engine then finishes a running job, which puts the user's CS2 settings back, and exits.
+// it by closing its stdin: the engine then cancels a running job, which puts the user's CS2 settings back, and exits.
+// Quitting asks first when that would cancel something the person asked for.
 //
 // It can stay in the background: closing the window then only hides it, and a tray icon brings it back. The engine
 // says when the player closes CS2, and the shell asks in a small window whether to record their highlights.
@@ -21,7 +22,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::webview::Color;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 /// What a login start passes, so the window stays hidden until it is needed.
 const BACKGROUND_ARG: &str = "--background";
@@ -33,6 +34,8 @@ const RESTART: i32 = 100;
 struct Engine {
     child: Mutex<Option<Child>>,
     ready: Mutex<Option<Value>>, // {url, token} once it has said so
+    doing: Mutex<Option<String>>, // the job that quitting would cancel
+    asking: AtomicBool,           // whether to quit all the same
     quitting: AtomicBool,
 }
 
@@ -129,6 +132,9 @@ fn watch_engine(app: AppHandle, mut child: Child) {
         for line in lines {
             match serde_json::from_str::<Value>(&line) {
                 Ok(said) if said["event"] == "cs2-closed" => ask_to_record(&app),
+                Ok(said) if said["event"] == "busy" => {
+                    *app.state::<Engine>().doing.lock().unwrap() = said["doing"].as_str().map(String::from);
+                }
                 _ => log::info!(target: "engine", "{line}"),
             }
         }
@@ -261,6 +267,30 @@ fn ask_to_record(app: &AppHandle) {
     if let Err(error) = made {
         log::error!("could not ask to record highlights: {error}");
     }
+}
+
+/// Asks whether to quit although the engine is doing something, and quits on a yes.
+fn ask_to_quit(app: &AppHandle, doing: &str) {
+    if app.state::<Engine>().asking.swap(true, Ordering::SeqCst) {
+        return; // the question is on screen already
+    }
+    let mut question = app
+        .dialog()
+        .message(format!("MontCS is still busy {}{}. Quitting cancels that.", doing[..1].to_lowercase(), &doing[1..]))
+        .title("Quit MontCS?")
+        .buttons(MessageDialogButtons::OkCancelCustom("Quit".into(), "Keep going".into()));
+    if let Some(main) = app.get_webview_window("main").filter(|main| main.is_visible().unwrap_or(false)) {
+        question = question.parent(&main);
+    }
+    let app = app.clone();
+    question.show(move |yes| {
+        let engine = app.state::<Engine>();
+        engine.asking.store(false, Ordering::SeqCst);
+        if yes {
+            engine.doing.lock().unwrap().take();
+            app.exit(0);
+        }
+    });
 }
 
 /// Whether a tray icon can be shown. It needs libayatana-appindicator3 (or libappindicator3), and building one without
@@ -443,10 +473,10 @@ fn main() {
                     api.prevent_close();
                     let _ = window.hide();
                 }
+                // MontCS closes with its window, unless the person keeps it going (ask_to_quit)
                 "main" => {
-                    if let Some(prompt) = app.get_webview_window("prompt") {
-                        let _ = prompt.destroy(); // MontCS closes with its window; an open prompt would keep it running
-                    }
+                    api.prevent_close();
+                    app.exit(0);
                 }
                 // Closed without signing in: as when the main window is closed, which is hidden behind it meanwhile.
                 "sign-in" if !background => app.exit(0),
@@ -464,8 +494,13 @@ fn main() {
         .run(|app, event| {
             if let RunEvent::ExitRequested { code, api, .. } = event {
                 let state = app.state::<Engine>();
+                let doing = state.doing.lock().unwrap().clone();
+                if let (Some(0), Some(doing)) = (code, doing) {
+                    api.prevent_exit();
+                    return ask_to_quit(app, &doing);
+                }
                 let Some(mut child) = state.child.lock().unwrap().take() else { return };
-                // Wait for the engine: a recording cut short would leave CS2's settings changed.
+                // Wait for the engine: it closes a recording's CS2 and puts its settings back.
                 // shortcut: the window is gone meanwhile, and a second launch finds nothing to show; a "finishing" window would fix that.
                 api.prevent_exit();
                 state.quitting.store(true, Ordering::SeqCst);

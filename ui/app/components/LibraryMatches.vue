@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // The library's matches: where the clips come from, and the clips and exports made from the one picked.
 const { state, shelf, showIn, api, act, refresh, start, take } = useMontage()
-const busy = computed(() => state.value.jobs.some((j: any) => j.state === 'running') || !state.value.songs.length)
 const matches = computed(() => state.value.matches.map((m: any) => {
   const mine = state.value.clips.filter((c: any) => c.demo === m.id), left = mine.filter((c: any) => c.captured && !c.used && !c.failed).length
   return { ...m, mine, left, text: mine.length ? `${plural(left, 'clip')} left of ${mine.length}` : 'no clips' }
@@ -39,7 +38,7 @@ const heading = 'mb-3 font-serif text-[22px] leading-tight text-highlighted'
   <LibraryShelf label="Matches" :title="picked && matchName(picked)">
     <p class="mb-4 max-w-[60ch] text-[13px] leading-relaxed text-muted">Only the kinds of clips you pick are captured: 2 or more kills close together, smoke kills and wallbangs. Change them on the Clips tab, under Clips to capture. Once you tick a finished video as published, its clips are not used again.</p>
     <div class="flex flex-wrap items-center gap-3">
-      <UButton variant="outline" :disabled="busy" class="h-10 px-4 text-highlighted ring-(--color-outline)" @click="start(true, 'new')">Check for new matches</UButton>
+      <UButton variant="outline" :disabled="!state.songs.length" class="h-10 px-4 text-highlighted ring-(--color-outline)" @click="start(true, 'new')">Check for new matches</UButton>
       <FilePick label="Add demo files" accept=".dem" multiple @pick="take" />
     </div>
     <LibraryTools :tools="tools" class="mt-7 mb-3" />

@@ -26,7 +26,15 @@ const preview = shallowRef<Preview | null>(null)
 const time = ref(0)  // seconds into the video
 const span = ref<[number, number]>([0, 0])  // where the video starts and ends in the song
 const playState = ref<'loading' | 'playing' | 'paused'>('paused')
-const copying = reactive(new Map<symbol, string>())
+// What this page does itself, for the progress bar (useDoing): what it is, what it is at, and how far
+type Own = { label: string, text: string, fraction: number | null, blocks?: boolean, cancel: (() => void) | null }
+const own = reactive(new Map<symbol, Own>())
+/** Shows something this page does in the progress bar for as long as it takes. */
+async function showing<T>(label: string, text: string, fn: () => Promise<T>, blocks = false) {
+  const id = Symbol()
+  own.set(id, { label, text, fraction: null, blocks, cancel: null })
+  try { return await fn() } finally { own.delete(id) }
+}
 // How loud the preview plays, 0 to 1, as the person left it. Quiet at first: a song with gunshots at full level is loud.
 const saved = import.meta.client ? localStorage.getItem('volume') : null
 const volume = ref(saved == null ? 0.1 : Math.min(Math.max(Number(saved) || 0, 0), 1))
@@ -97,36 +105,31 @@ async function offerUpdate() {
 }
 const askToInstall = (title: string, description?: string) => toast?.add({ title, description, duration: 0, actions: [{ label: 'Install and restart', onClick: installUpdate }] })
 async function installUpdate() {
-  const { version } = update!, size = ref(0), got = ref(0)
-  let title = `MontCS ${version} is downloaded`, why: string | undefined
-  const doing = `${downloaded ? 'Installing' : 'Downloading'} MontCS ${version}`
-  const progress = () => {
-    const percent = size.value ? Math.floor(got.value / size.value * 100) : 0
-    return h('div', [
-      `${size.value ? `${percent}% of ${Math.round(size.value / 1e6)} MB. ` : ''}MontCS restarts when it is done.`,
-      h('span', { class: 'sr-only', role: 'status' }, `${percent - percent % 25}% downloaded`),  // read out each quarter, not each percent
-      h('div', { 'role': 'progressbar', 'aria-label': doing, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': percent, 'class': 'mt-3 h-0.5 overflow-hidden bg-(--ui-border)' },
-        h('div', { class: 'h-full bg-primary', style: { width: `${percent}%` } })),
-    ])
-  }
-  const note = toast!.add({ title: doing, description: downloaded ? undefined : progress, duration: 0 })
+  const { version } = update!, id = Symbol()
+  let title = `MontCS ${version} is downloaded`, why: string | undefined, size = 0, got = 0
+  // Cancel only drops the restart: the download goes on out of sight, and is offered again once it is there
+  const show = () => own.set(id, { label: `Downloading MontCS ${version}`, fraction: size ? got / size : null, cancel: () => own.delete(id),
+    text: `${size ? `${Math.round(size / 1e6)} MB. ` : ''}MontCS restarts when it is done` })
+  show()
   try {
     if (!downloaded) {
       await update!.download((e) => {
-        if (e.event === 'Started') size.value = e.data.contentLength ?? 0
-        if (e.event === 'Progress') got.value += e.data.chunkLength
+        if (e.event === 'Started') size = e.data.contentLength ?? 0
+        if (e.event === 'Progress') got += e.data.chunkLength
+        if (own.has(id)) show()
       })
     }
     downloaded = true
     // Asked after the download: a job can start during it. An engine that stopped has none, and the update may be what fixes it.
     const now = await api('/state').catch(() => null)
-    if (now?.jobs.some((j: any) => ['waiting', 'running'].includes(j.state))) why = 'Install it when the current job is done.'
-    else if (toast!.toasts.value.some(t => t.id === note.id && t.open)) {  // closed meanwhile: a restart would come out of nowhere
+    if (now?.jobs.some((j: any) => j.stops && ['waiting', 'running'].includes(j.state))) why = 'Install it when the current job is done.'
+    else if (own.has(id)) {  // cancelled meanwhile: a restart would come out of nowhere
+      own.set(id, { label: `Installing MontCS ${version}`, text: 'MontCS closes and opens again by itself', fraction: null, blocks: true, cancel: null })
       await update!.install()
       return await restart()
     }
   } catch (e: any) { title = `MontCS ${version} could not be installed`; why = e.message ?? String(e) }  // Tauri's errors are plain text
-  toast!.remove(note.id)
+  own.delete(id)
   askToInstall(title, why)
 }
 // Ask with `await confirm(...)`: in the shell Tauri's dialog plugin answers it later, and a promise always counts as yes.
@@ -142,10 +145,10 @@ async function refresh() {
   try {
     state.value = await api('/state')
     preview.value?.renew(state.value.copies)
-    // what a new plan needs; a finished recording or gun cam job may have added only a gun cam, which the clips do not show,
-    // and a preview job ends with the transitions its clips offer.
-    // Not a failed gun cam job: the new plan would start it again, for ever
-    const s = state.value, recorded = s.jobs.findLast((j: any) => j.kind === 'start' ? ['done', 'failed'].includes(j.state) : ['camera', 'preview'].includes(j.kind) && j.state === 'done')?.id
+    // what a new plan needs; a recording that is over may have added only a gun cam, which the clips do not show, a preview
+    // job ends with the transitions its clips offer, and a job that blocks can have cancelled a gun cam job, which only a
+    // new plan starts again. Not a failed gun cam job: the new plan would start that again, for ever
+    const s = state.value, recorded = s.jobs.findLast((j: any) => j.blocks ? ['done', 'failed', 'cancelled'].includes(j.state) : ['camera', 'preview'].includes(j.kind) && j.state === 'done')?.id
     const now = JSON.stringify([s.clips, s.songs, s.videos, s.matches, s.licensed, s.game, s.folders, recorded])
     const names = s.videos.map((v: any) => v.name)
     if (videoNames && names.some((n: string) => !videoNames!.includes(n))) {
@@ -158,8 +161,14 @@ async function refresh() {
   } catch (e: any) { state.value = null; library = ''; problem.value = e.message } finally { polling = false }
 }
 
-let planCall = 0
-async function plan() {
+let planCall = 0, planned = Promise.resolve()
+const planning = ref(false)  // a change is being worked into the video, and it takes more than a moment
+function plan() {
+  const slow = setTimeout(() => { planning.value = true }, 400)
+  const mine = planned = makePlan().finally(() => { clearTimeout(slow); if (mine === planned) planning.value = false })
+  return mine
+}
+async function makePlan() {
   const call = ++planCall
   let next: any = null, why = ''
   try { next = await api('/draft', { json: asked() }) } catch (e: any) { why = e.message }
@@ -196,8 +205,6 @@ function showIn(open: Shelf, id?: string) {
 /** Gets new matches if asked, and records what the video needs. more: also clips it does not need, all there are or
  * those of the new matches. */
 const start = (fetchMatches: boolean, more?: 'new' | 'all') => act(async () => { preview.value?.pause(); await api('/start', { json: { ...asked(), fetch: fetchMatches, more } }); await refresh() })
-/** Whether clips are being recorded again, or are about to be. */
-const recordingAgain = computed(() => Boolean(state.value?.jobs.some((j: any) => j.kind === 'again' && ['waiting', 'running'].includes(j.state))))
 /** Records clips again whose recordings were made with other game settings than the ones of now. */
 const recordAgain = (clips: any[]) => act(async () => {
   const took = 30 * new Set(clips.map(c => c.demo)).size + 6 * clips.reduce((t, c) => t + c.seconds, 0)
@@ -216,8 +223,11 @@ async function recordHighlights() {
 }
 const exportVideo = () => act(async () => {
   preview.value?.pause()
-  await api('/export', { json: { ...asked(), song: draft.value.song, order: order() } })
-  await refresh()
+  await showing('Making your video', 'Starting', async () => {
+    await planned  // a change made a moment ago is in the video too
+    await api('/export', { json: { ...asked(), song: draft.value.song, order: order() } })
+    await refresh()
+  }, true)
 })
 const undo = () => { Object.assign(choice, { song: null, drop: null, order: null, without: [], cuts: {}, cams: {}, emphasis: {}, seconds: null, preset: null }); plan() }
 /** The clips in their order. Replays are not in it: they follow their clip. */
@@ -271,9 +281,8 @@ function moveDrop(beat: number) { choice.drop = beat; choice.song = draft.value.
 
 function upload(kind: string, file: File) {
   return act(async () => {
-    const id = Symbol(); copying.set(id, `Copying ${file.name}`)
-    try { await api(`/${kind}?name=${encodeURIComponent(file.name)}&modified=${file.lastModified / 1000}`, { method: 'PUT', body: file }) }
-    finally { copying.delete(id); await refresh() }
+    try { await showing(`Adding ${file.name}`, 'Copying the file', () => api(`/${kind}?name=${encodeURIComponent(file.name)}&modified=${file.lastModified / 1000}`, { method: 'PUT', body: file })) }
+    finally { await refresh() }
   })
 }
 async function take(files: File[]) { for (const f of files) await upload(/\.dem$/i.test(f.name) ? 'demos' : 'music', f) }
@@ -289,17 +298,18 @@ function finishDownloads() {
     const job = state.value.jobs.findLast((j: any) => j.file === file)
     if (state.value.videos.some((v: any) => file in v.files)) {
       wanted.delete(file)
-      act(() => invoke('save_video', { name: file }))  // the shell's Save dialog, then it copies the file
-    } else if (job?.state === 'failed') wanted.delete(file)
+      // the shell's Save dialog, then it copies the file
+      act(async () => { if (await showing('Saving your video', file, () => invoke('save_video', { name: file }))) toast?.add({ title: 'Your video is saved' }) })
+    } else if (['failed', 'cancelled'].includes(job?.state)) wanted.delete(file)
   }
 }
 
 export function useMontage() {
   toast ??= useToast()
   return {
-    state, draft, problem, stopped, connect, offerUpdate, selected, openStep, paged, shelf, showIn, openWord, safeZones, songInfo, preview, time, span, playState, volume, copying, choice, changed,
+    state, draft, problem, stopped, connect, offerUpdate, selected, openStep, paged, shelf, showIn, openWord, safeZones, songInfo, preview, time, span, playState, volume, own, planning, choice, changed,
     length, lengthName, setLength, setDefaultLength, presetId, setPreset, formats, setFormats, takeDefaults,
-    api, act, refresh, plan, start, recordAgain, recordingAgain, exportVideo, undo, clip, cut, named,
+    api, act, refresh, plan, start, recordAgain, exportVideo, undo, clip, cut, named,
     move, nudge, order, leaveOut, setNever, addSpare, setCut, setCam, setEmphasis, moveDrop, take, download,
   }
 }

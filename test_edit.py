@@ -631,7 +631,26 @@ def test_render():
                          {**extra, "id": "x~outro", "part": "outro", "camera": {"shape": "whole", "angle": "away"}, "times": [end, end + 3], "source": [0, 3],
                           "transition": ("fade", 24), "clip": last["clip"]}]
         line.update(start=start - 2, end=end + 3)
-        videos = edit.render(line, song, edit.preset_without("velocity"), edit.FORMATS, tmp, tmp / "out")
+        said = []
+        videos = edit.render(line, song, edit.preset_without("velocity"), edit.FORMATS, tmp, tmp / "out", lambda text, fraction, shot: said.append((fraction, shot)))
+        assert [f for f, _ in said] == sorted(f for f, _ in said) and said[0][0] < 0.2 and said[-1][0] > 0.95 and max(b - a for (a, _), (b, _) in zip(said, said[1:])) < 0.25, said
+        assert {n for _, n in said} <= set(range(len(line["shots"])))
+        # cancelled while it draws and while it writes the video, it ends at once
+        short = {**line, "shots": line["shots"][-1:], "start": end}
+        for far in (0.02, 0.92):
+            def stop_at(_text, fraction, shot):
+                csdm.go_on()  # as a job's progress
+                if fraction > far and not csdm.cancelled.is_set():
+                    csdm.cancelled.set()
+                    asked.append(time.monotonic())
+            asked = []
+            try:
+                edit.render(short, song, edit.preset_without("velocity"), ["vertical"], tmp, tmp / "none", stop_at)
+                raise AssertionError("made a video although it was cancelled")
+            except csdm.Cancelled:
+                assert time.monotonic() - asked[0] < 3, far
+            finally:
+                csdm.cancelled.clear()
         for video in videos:
             light = lambda at: np.frombuffer(subprocess.run([csdm.FFMPEG, "-v", "error", "-ss", str(at), "-i", str(video), "-frames:v", "1", "-vf",
                 "scale=16:16,format=gray", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout, np.uint8).mean()
@@ -706,7 +725,7 @@ def test_questions_wait_for_an_answer():
     """The shell's confirm() gives a promise, which counts as yes until it is awaited, and has to be allowed to ask."""
     ui = csdm.ROOT / "ui/app"
     asked = [line for f in ui.rglob("*") if f.suffix in (".vue", ".ts", ".js") for line in f.read_text().splitlines() if re.search(r"\bconfirm\((?!\.\.\.)", line)]
-    assert len(asked) >= 7 and all("await confirm(" in line for line in asked), asked
+    assert len(asked) >= 6 and all("await confirm(" in line for line in asked), asked
     main = json.loads((csdm.ROOT / "src-tauri/capabilities/default.json").read_text())
     assert "dialog:allow-message" in main["permissions"]
 
@@ -1138,7 +1157,8 @@ def test_folders():
     import app
     import folders
     keep, port, library = csdm.DATA, app.PORT, app.library
-    say, going = lambda *a, **k: None, threading.Event()
+    def say(*_, **__):  # as a job's progress
+        csdm.go_on()
     demo = "a" * 64
 
     def refused(kind, path, why):
@@ -1152,7 +1172,7 @@ def test_folders():
         tmp = Path(tmp).resolve()
         csdm.DATA, app.PORT, app.library = tmp / "data", 5999, lambda: []
         ask = lambda path, **how: app.app.test_client().open(f"{path}?t={app.TOKEN}", headers={"Host": "127.0.0.1:5999"}, **how)
-        go = lambda kind, path: folders.move(kind, folders.check(kind, path and str(path)), say, going)
+        go = lambda kind, path: folders.move(kind, folders.check(kind, path and str(path)), say)
         try:
             folders.prepare()
             place, one, two = csdm.DATA / "demos", tmp / "one", tmp / "two"
@@ -1202,14 +1222,14 @@ def test_folders():
             place.rename(csdm.DATA / "demos.new")
             folders.prepare()
             assert (place / f"{demo}.dem").exists()
-            # closed while moving
-            going.set()
+            csdm.cancelled.set()
             try:
                 go("demos", one)
-                raise AssertionError("moved while closing")
-            except RuntimeError:
+                raise AssertionError("moved although cancelled")
+            except csdm.Cancelled:
                 assert not place.is_symlink() and (place / f"{demo}.dem").exists() and not (one / f"{demo}.dem").exists()
         finally:
+            csdm.cancelled.clear()
             csdm.DATA, app.PORT, app.library = keep, port, library
 
 
@@ -1296,7 +1316,7 @@ def test_more_clips():
     names = ("library", "choose", "matches", "songs", "submit", "clip_file", "prepare_previews", "prepare_cameras", "fetch_matches")
     keep, recorder, running = {n: getattr(app, n) for n in names}, csdm.record, csdm.cs2_running
     with tempfile.TemporaryDirectory() as tmp:
-        clip = lambda i, demo, used=False, captured=True: {"id": i, "demo": demo, "used": used, "captured": captured, "clip": Path(tmp) / f"{i}.mp4"}
+        clip = lambda i, demo, used=False, captured=True: {"id": i, "demo": demo, "start": 0, "end": 64, "used": used, "captured": captured, "clip": Path(tmp) / f"{i}.mp4"}
         there = [clip("video", "old"), clip("spare", "old"), clip("gone", "old"), clip("published", "old", True), clip("other kind", "old", captured=False)]
         asked, tasks = [], []
 
@@ -1370,7 +1390,7 @@ def test_prepare_again():
     keep = app.PREVIEW, app.is_recorded, app.find_offers, edit.make_preview
     with tempfile.TemporaryDirectory() as tmp:
         app.PREVIEW, app.is_recorded, studied = Path(tmp), lambda c: True, []
-        app.find_offers = lambda demo, clips, progress: studied.extend(c["id"] for c in clips)
+        app.find_offers = lambda demo, clips, progress, later: studied.extend(c["id"] for c in clips)
         edit.make_preview = lambda clip, out: Path(f"{out}.mp4").write_text("new")
         try:
             for i, version in (("old", moves.VERSION - 1), ("now", moves.VERSION)):
@@ -1389,10 +1409,14 @@ def test_restart_while_preparing():
     keep, data = (app.PREVIEW, app.is_recorded, app.find_offers, edit.make_preview), csdm.DATA
     with tempfile.TemporaryDirectory() as tmp:
         app.PREVIEW, app.is_recorded, csdm.DATA, made, studied = Path(tmp), lambda c: True, Path(tmp), [], []
-        app.find_offers = lambda demo, clips, progress: studied.append(demo)
-        edit.make_preview = lambda clip, out: (made.append(clip), app.stopping.set())
+        app.find_offers = lambda demo, clips, progress, later: studied.append(demo)
+        edit.make_preview = lambda clip, out: (made.append(clip), csdm.cancelled.set())
         try:
-            app.prepare_previews([{"id": str(i), "demo": "d", "used": False, "clip": Path(str(i))} for i in range(3)], lambda *a, **k: None)
+            try:
+                app.prepare_previews([{"id": str(i), "demo": "d", "used": False, "clip": Path(str(i))} for i in range(3)], lambda *a, **k: csdm.go_on())
+                raise AssertionError("went on although cancelled")
+            except csdm.Cancelled:
+                pass
             assert made == [Path("0")] and not studied
             before = csdm.lock_data()
             try:
@@ -1403,9 +1427,141 @@ def test_restart_while_preparing():
             threading.Timer(0.5, before.close).start()
             csdm.lock_data(wait=10).close()
         finally:
-            app.stopping.clear()
+            csdm.cancelled.clear()
             app.PREVIEW, app.is_recorded, app.find_offers, edit.make_preview = keep
             csdm.DATA = data
+
+
+def job_done(app, job, wait=10):
+    """Waits for a job of the engine to be over, and gives its state."""
+    until = time.monotonic() + wait
+    while job["state"] in ("waiting", "running"):
+        assert time.monotonic() < until, job
+        time.sleep(0.02)
+    return job["state"]
+
+
+def test_cancel():
+    """A job ends when it is cancelled, with the program it runs and what it had put there; the next one is left alone."""
+    import app
+    port, app.PORT = app.PORT, 5999
+    post = lambda job: app.app.test_client().post(f"/jobs/{job['id']}/cancel?t={app.TOKEN}", headers={"Host": "127.0.0.1:5999"}).status_code
+    worker = threading.Thread(target=app.worker, daemon=True)
+    before, undone, failures = len(app.jobs), [], []
+    with tempfile.TemporaryDirectory() as tmp:
+        child = Path(tmp) / "child"
+
+        def slow(progress):
+            progress("Slow", expect=60)
+            try:
+                csdm.run(["sh", "-c", f"sleep 60 & echo $! > {child}; wait"])  # it started a program of its own
+            except Exception as error:  # what a job does with a clip that fails
+                failures.append(error)
+        try:
+            first, second = app.submit("music", "One", slow, lambda: undone.append(1)), app.submit("music", "Two", slow, lambda: undone.append(2))
+            third = app.submit("music", "Three", lambda progress: progress("Fast") or "Done.")
+            assert post(second) == 200 and second["state"] == "cancelled" and undone == [2]  # it had not begun
+            worker.start()
+            until = time.monotonic() + 5
+            while not (child.exists() and child.read_text().strip()):
+                assert time.monotonic() < until
+                time.sleep(0.02)
+            assert post(first) == 200
+            assert job_done(app, first) == "cancelled" and undone == [2, 1] and not failures
+            time.sleep(0.1)
+            state = Path(f"/proc/{child.read_text().strip()}/stat")
+            assert not state.exists() or state.read_text().rsplit(") ", 1)[1][0] == "Z"
+            assert job_done(app, third) == "done" and third["text"] == "Done."
+            assert post(third) == 200 and third["state"] == "done"  # too late: nothing to cancel
+            # what nobody asked for has no Cancel, and makes way for a job that blocks the page
+            quiet = app.submit("preview", "Preparing", slow)
+            assert post(quiet) == 400
+            asked = app.submit("export", "Making", lambda progress: None)
+            assert job_done(app, quiet) == "cancelled" and job_done(app, asked) == "done"
+        finally:
+            app.work.put(None)
+            worker.join(10)
+            csdm.cancelled.clear()
+            app.PORT = port
+            del app.jobs[before:]
+
+
+def test_job_progress():
+    """A job's progress is that of all its steps: never back at a new one, and with the time all of them still take."""
+    import app
+    seen, clock = [], [100.0]
+    now, app.time.monotonic = time.monotonic, lambda: clock[0]
+    try:
+        def task(progress):
+            def look(seconds=0):
+                clock[0] += seconds
+                view = app.job_view(job)
+                seen.append((view["fraction"] and round(view["fraction"], 2), view["left"] and round(view["left"])))
+            progress("Nobody knows")
+            look(10)
+            progress("Copies", fraction=0, expect=10, later=80)
+            look()
+            look(10)
+            progress("Copies", fraction=0.5, expect=10, later=80)  # twice as slow as expected
+            look()
+            progress("CS2", expect=60, later=20, at={"clip": "c", "number": 1, "count": 2, "cam": False})
+            look(30)
+            look(60)  # longer than expected: what comes after it is still to do
+        job = app.submit("start", "Recording", task)
+        app.run_job(*app.work.get())
+        assert job["state"] == "done", job
+        assert seen == [(None, None), (0.1, 90), (0.2, 80), (0.2, 90), (0.5, 50), (0.85, 20)], seen
+        assert not {"undo", "adds", "began", "ends"} & set(app.job_view(job))
+        json.dumps(app.job_view(job))
+    finally:
+        app.time.monotonic = now
+        app.jobs.remove(job)
+
+
+def test_cancelled_song():
+    """Nothing of a song stays when adding it is cancelled, unless it was there before."""
+    import app
+    keep = app.MUSIC
+    with tempfile.TemporaryDirectory() as tmp:
+        app.MUSIC = Path(tmp)
+        song = "a" * 64
+        try:
+            for there in (False, True):
+                for name in (f"{song}.m4a", f"{song}.name", f"{song}.webm.part", *([f"{song}.m4a.beats.json"] if there else [])):
+                    (app.MUSIC / name).touch()
+                (app.MUSIC / f"{'b' * 64}.m4a").touch()
+                job = app.add_song("Adding", song, None)
+                assert app.add_song("Adding it twice", song, None) is job
+                app.cancel(job)
+                app.jobs.remove(job)
+                app.work.get()
+                assert (app.MUSIC / f"{song}.m4a").exists() == there and (app.MUSIC / f"{'b' * 64}.m4a").exists()
+        finally:
+            app.MUSIC = keep
+
+
+def test_end_recording():
+    """Cancelling a recording ends CS2 and the ffmpeg that makes clips of it, and no other ffmpeg."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("cs2", "ffmpeg"):
+            (Path(tmp) / name).symlink_to(shutil.which("sleep"))
+        assert not csdm.cs2_runs(), "close CS2 first: this test would end it"
+        started = [subprocess.Popen([f"{tmp}/{name}", "30", *more], stderr=subprocess.DEVNULL) for name, *more in (["cs2"], ["ffmpeg"])]
+        # sleep takes no file names: a shell called ffmpeg stands in for the one that writes to the recording's folder
+        shutil.copy(shutil.which("bash"), f"{tmp}/x")
+        (Path(tmp) / "own").mkdir()
+        shutil.move(f"{tmp}/x", f"{tmp}/own/ffmpeg")
+        started.append(subprocess.Popen([f"{tmp}/own/ffmpeg", "-c", "read -t 30 < <(:) ; read -t 30", "/clips/.montcs-tmp/id/1.mp4"], stdin=subprocess.PIPE))
+        try:
+            time.sleep(0.3)
+            assert [p.poll() for p in started] == [None] * 3
+            csdm.end_recording()
+            time.sleep(0.3)
+            assert [p.poll() for p in started] == [-9, None, -9]
+        finally:
+            for p in started:
+                p.kill()
+                p.wait()
 
 
 def test_inject():

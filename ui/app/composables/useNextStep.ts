@@ -1,4 +1,5 @@
-// The state of things, in words, for the column's kicker and headline and the masthead's Export (DESIGN.md, States).
+// The state of things, in words, for the column's kicker and headline and the masthead's Export (DESIGN.md, States). What
+// MontCS is doing meanwhile is in the progress bar (useDoing).
 import { invoke } from '@tauri-apps/api/core'
 
 export type Next = {
@@ -6,23 +7,21 @@ export type Next = {
   kicker: string
   title: string       // the headline, where the sentence does not stand in for it
   detail: string      // the standfirst
-  part: number | null // progress, 0 to 1
-  busy: boolean       // progress with no end in sight
+  part: number | null // of the length it needs, how much there is, 0 to 1
   warn: boolean
   go: { label: string, run: () => void } | null  // the column's gold button
   more: { label: string, run: () => void } | null  // a second button: record more, once the video has all it needs
-  job: any
   ready: boolean      // Export can run
   sentence: boolean   // the video's sentence shows
 }
 
 let next: ComputedRef<Next> | null = null
 export function useNextStep() {
-  const { state, draft, problem, stopped, clip, start, openStep } = useMontage()
+  const { state, draft, problem, stopped, planning, clip, start, openStep } = useMontage()
   next ??= computed<Next>(() => {
     const s = state.value, d = draft.value, shots = Boolean(d?.shots.length)
-    const job = s?.jobs.find((j: any) => j.state === 'running'), waiting = s?.jobs.filter((j: any) => j.state === 'waiting').length
-    const n: Next = { kind: 'starting', kicker: '', title: '', detail: '', part: null, busy: false, warn: false, go: null, more: null, job, ready: false, sentence: false }
+    const job = s?.jobs.find((j: any) => j.state === 'running' && j.stops)
+    const n: Next = { kind: 'starting', kicker: '', title: '', detail: '', part: null, warn: false, go: null, more: null, ready: false, sentence: false }
     if (stopped.value) return { ...n, kind: 'stopped', kicker: 'Stopped', title: 'MontCS stopped working.', detail: stopped.value, go: { label: 'Restart', run: () => restart() } }
     if (!s) return { ...n, kicker: 'Starting', title: 'MontCS is starting.', busy: true }
     if (!s.licensed) {
@@ -31,13 +30,8 @@ export function useNextStep() {
       return { ...n, kind: 'signin', kicker: 'Not signed in', title: 'Sign in to MontCS.', detail: `Enter the license key you were given.${why}`,
         go: '__TAURI_INTERNALS__' in window ? { label: 'Sign in', run: () => invoke('sign_in') } : null }
     }
-    if (job) {
-      const part = job.fraction
-      let detail = `${job.text || 'Working'}.`
-      if (job.text?.startsWith('Recording')) detail += ' Leave the CS2 window alone: it closes by itself.'
-      if (waiting) detail += ` ${plural(waiting, 'more job')} after this.`
-      return { ...n, kind: 'job', kicker: part == null ? job.label : `${job.label} · ${Math.round(part * 100)}%`, title: `${job.label}.`, detail, part, busy: part == null, sentence: shots }
-    }
+    // before there is a video, there is nothing to go on with meanwhile
+    if (job && !shots) return { ...n, kind: 'job', kicker: 'One moment', title: `${job.label}.`, detail: 'You can go on when it is done.' }
     if (s.steam) return { ...n, kind: 'steam', kicker: 'Steam is missing', title: 'MontCS cannot find Steam.', detail: s.steam, warn: true }
     const gone = s.folders.find((f: any) => f.missing)  // before the rest: without it, songs or matches seem to be gone
     if (gone) {
@@ -67,7 +61,8 @@ export function useNextStep() {
       return { ...n, kind: 'failed', kicker: `${plural(broken.length, 'clip')} cannot be shown`, sentence: true, warn: true,
         detail: `${broken.join(' ')} Click a clip below to film it another way or remove it, or try again with CS2 closed.`, go: { label: 'Try again', run: () => start(false) } }
     }
-    if (!d.shots.every((x: any) => x.video && clip(x.id)?.ready)) return { ...n, kind: 'preparing', kicker: 'Preparing the preview', busy: true, sentence: true, detail: 'It plays here in a moment.' }
+    if (!d.shots.every((x: any) => x.video && clip(x.id)?.ready)) return { ...n, kind: 'preparing', kicker: 'Preparing the preview', sentence: true, detail: 'It plays here in a moment.' }
+    if (planning.value) return { ...n, kind: 'preparing', kicker: 'Updating', sentence: true, detail: 'Your change is being worked in.' }
     const again = clips.filter((x: any) => clip(x.id).reused).length, all = again === clips.length
     const spare = s.clips.filter((c: any) => c.captured && !c.recorded && !c.used && !c.failed), took = 30 * new Set(spare.map((c: any) => c.demo)).size + 6 * spare.reduce((t: number, c: any) => t + c.seconds, 0)
     return { ...n, kind: 'ready', kicker: `Ready to export · ${clock(d.seconds)}`, ready: true, sentence: true,

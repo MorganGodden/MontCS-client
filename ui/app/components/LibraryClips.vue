@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The library's clips: the usable ones, the published ones or those excluded from new videos; the one picked to watch, and how it was recorded.
-const { state, shelf, showIn, api, act, refresh, setNever, clip, recordAgain, recordingAgain } = useMontage()
+const { state, shelf, showIn, api, act, refresh, setNever, clip, recordAgain } = useMontage()
 // --- Which of them, among the filters: the first is always there, the others while there is something on them
 const GROUPS: [string, string][] = [['usable', 'Usable clips'], ['published', 'Published'], ['you', 'Excluded by you'], ['settings', 'Excluded by settings']]
 const groupOf = (c: any) => c.never ? 'you' : c.used ? 'published' : leftOut(c) ? 'settings' : 'usable'
@@ -84,7 +84,7 @@ const facts = computed<[string, string][]>(() => {
       <UButton class="h-10 px-4 text-highlighted" @click="picking = true">Clips to capture</UButton>
       <span class="text-[13px] text-muted">New videos only use the kinds you pick.</span>
       <div v-if="stale.length" class="flex w-full items-center gap-4">
-        <UButton class="h-10 shrink-0 px-4 text-highlighted" :disabled="recordingAgain" @click="recordAgain(stale)">Record {{ plural(stale.length, 'clip') }} again</UButton>
+        <UButton class="h-10 shrink-0 px-4 text-highlighted" @click="recordAgain(stale)">Record {{ plural(stale.length, 'clip') }} again</UButton>
         <span class="text-[13px] text-muted">{{ stale.length === 1 ? 'It was' : 'They were' }} recorded with other game settings than yours now.</span>
       </div>
     </div>
@@ -135,7 +135,7 @@ const facts = computed<[string, string][]>(() => {
       </div>
       <div v-if="picked.outdated" class="mb-5 grid justify-items-start gap-2.5 border-l-2 border-warning ps-3.5">
         <p class="text-sm text-highlighted">This clip was recorded with other game settings than the ones you have now, or while CS2 still drew the killfeed into the picture. In 16:9 that killfeed stays as it is, whatever your preset says.</p>
-        <UButton :disabled="recordingAgain" @click="recordAgain([picked])">Record it again</UButton>
+        <UButton @click="recordAgain([picked])">Record it again</UButton>
       </div>
       <LibraryFacts :rows="facts">
         <dt>Match</dt>

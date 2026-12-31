@@ -16,7 +16,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8')
 const EXCEPTIONS = JSON.parse(readFileSync(path.join(here, 'exceptions.json'), 'utf8'))
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
-const PORT = 8765, BASE = `http://127.0.0.1:${PORT}`
+const PORT = Number(process.env.PORT || 8765), BASE = `http://127.0.0.1:${PORT}`
 const shots = process.argv[2]
 if (shots) mkdirSync(shots, { recursive: true })
 
@@ -86,7 +86,59 @@ const step = async (name, fn) => { await fn(); await page.waitForTimeout(350); a
 try {
   await open('first-run'); await check('first run')
   await open('matches'); await check('no matches yet')
+  // the progress bar (DESIGN.md, Progress): a card over everything while the person has to wait
+  const wrong = why => { failed++; console.log(`✗ ${why}`) }
+  const card = page => page.getByRole('dialog', { name: 'Recording seven clips.' }), focused = () => page.evaluate(() => document.activeElement?.textContent.trim())
+  const become = name => fetch(BASE + '/scenario', { method: 'POST', body: JSON.stringify({ name }) })
   await open('recording'); await check('recording')
+  if (await page.getByRole('progressbar').count() !== 1) wrong('there is not one progress bar')
+  if (await focused() !== 'Recording seven clips.') wrong(`the card's headline does not have the focus: ${await focused()}`)
+  await page.keyboard.press('Escape'); await page.keyboard.press('Enter'); await page.keyboard.press('f')
+  await page.waitForTimeout(1300)
+  if (!await card(page).isVisible() || await page.getByText('Cancelling').count() || await page.evaluate(() => document.fullscreenElement)) wrong('a key gets past the card')
+  for (const n of [1, 2, 3]) { await page.keyboard.press('Tab'); if (!await card(page).evaluate(e => e.contains(document.activeElement))) wrong(`the focus leaves the card after ${n} tabs`) }
+  if (await page.getByRole('button', { name: 'Library', exact: true }).count()) wrong('the page behind the card can be reached')
+  await step('cancelling a recording', async () => {
+    const [sent] = await Promise.all([page.waitForRequest(/\/jobs\//), page.getByRole('button', { name: 'Cancel' }).click()])
+    if (!sent.url().includes('/jobs/7/cancel')) wrong('the wrong job is cancelled')
+    await page.getByRole('button', { name: 'Cancelling' }).waitFor({ timeout: 3000 })
+  })
+  if (await page.getByRole('button', { name: 'Cancelling' }).isEnabled()) wrong('a job can be cancelled twice')
+  await become('ready'); await card(page).waitFor({ state: 'hidden', timeout: 3000 })
+  await page.getByRole('button', { name: 'Library', exact: true }).click({ timeout: 3000 })
+  await page.getByRole('heading', { name: 'Library' }).waitFor({ timeout: 3000 })
+  await become('recording'); await card(page).waitFor({ timeout: 3000 }); await become('ready'); await card(page).waitFor({ state: 'hidden', timeout: 3000 })
+  if (!await page.getByRole('heading', { name: 'Library' }).isVisible()) wrong('the page that was open is gone after a job')
+  await open('fetching'); await check('getting matches')
+  await open('exporting'); await check('exporting')
+  await open('recording', 'main', { width: 720, height: 560 }); await check('recording, in the smallest window')
+  // and a slim bar on every page while they can go on
+  const bar = page => page.getByRole('region', { name: 'What MontCS is doing' })
+  await open('song'); await check('adding a song')
+  await step('adding a song: the library', () => page.getByRole('button', { name: 'Library', exact: true }).click())
+  if (!await bar(page).isVisible()) wrong('the library has no progress bar')
+  await step('adding a song: the presets', () => page.getByRole('button', { name: 'Presets', exact: true }).click())
+  if (!await bar(page).isVisible()) wrong('the presets have no progress bar')
+  await step('adding a song: the Settings slideover', () => page.getByRole('button', { name: /^Settings/ }).first().click())
+  await page.getByRole('combobox').first().click(); await page.getByRole('option').last().click(); await page.waitForTimeout(400)
+  if (!await page.getByRole('dialog', { name: 'Settings' }).isVisible()) wrong('picking from a list closes Settings')
+  const panel = page.getByRole('dialog', { name: 'Settings' }), [low, high] = await Promise.all([panel.boundingBox(), bar(page).boundingBox()])
+  if (low.y + low.height > high.y + 0.5) wrong('Settings covers the progress bar')
+  if (await page.getByRole('button', { name: 'Library', exact: true }).evaluate(b => { const before = document.activeElement; b.focus(); const got = document.activeElement === b; before.focus(); return got })) wrong('the page behind Settings can be reached')
+  await bar(page).getByText('Finding the beat').click(); await page.waitForTimeout(400)
+  if (!await panel.isVisible()) wrong('a click on the progress bar closes Settings')
+  await Promise.all([page.waitForRequest(/\/jobs\/7\/cancel/), page.getByRole('button', { name: 'Cancel: Adding your song' }).click()])
+  await bar(page).waitFor({ state: 'hidden', timeout: 3000 })
+  if (!await panel.isVisible()) wrong('Cancel in the progress bar closes Settings')
+  await page.mouse.click(300, 400); await panel.waitFor({ state: 'hidden', timeout: 3000 })  // the shade
+  await page.getByRole('button', { name: /^Settings/ }).first().click(); await panel.waitFor()
+  await become('recording'); await card(page).waitFor({ timeout: 3000 }); await panel.waitFor({ state: 'hidden', timeout: 3000 })
+  await open('song', 'main', { width: 720, height: 560 }); await check('adding a song, in the smallest window')
+  await open('first-song'); await check('adding the first song')
+  await open('preparing'); await check('preparing the preview')
+  if (await page.getByRole('button', { name: /^Cancel/ }).count()) wrong('what MontCS does by itself can be cancelled')
+  await open('waiting'); await check('a recording that waits for a song')
+  await page.getByRole('status').getByText('It starts after this: adding your song').waitFor({ timeout: 3000 })
   await open('short'); await check('not enough clips')
   await open('steam'); await check('Steam is missing')
   await open('folders'); await check('a folder is missing')
@@ -94,6 +146,22 @@ try {
   await page.getByRole('button', { name: 'Change the folder for clips' }).scrollIntoViewIfNeeded()
   if (shots) await page.screenshot({ path: path.join(shots, 'folders.png') })
   await open('ready'); await check('ready')
+  // a change that takes a while to work in, and an export that takes a while to start
+  const slow = (path, ms) => page.route(`**${path}*`, async (route) => { await new Promise(r => setTimeout(r, ms)); await route.continue().catch(() => {}) })
+  const film = page.getByRole('button', { name: 'Export video' })
+  await slow('/draft', 1500)
+  await page.locator('aside p button[aria-expanded]').first().click(); await page.getByRole('radio').last().click()
+  await page.getByText('Updating', { exact: true }).waitFor({ timeout: 1200 })
+  if (await film.isEnabled()) wrong('a video can be exported while a change is worked in')
+  await check('updating')
+  await page.getByText(/^Ready to export/).waitFor({ timeout: 4000 })
+  if (!await film.isEnabled()) wrong('a video cannot be exported after a change')
+  await page.unroute('**/draft*'); await slow('/export', 1500)
+  let exports = 0; page.on('request', r => { if (r.url().includes('/export')) exports++ })
+  await film.dblclick(); await page.getByRole('dialog', { name: 'Making your video.' }).waitFor({ timeout: 1000 })
+  await page.getByRole('dialog', { name: 'Making your video.' }).waitFor({ state: 'hidden', timeout: 5000 })
+  if (exports !== 1) wrong(`a double click exports ${exports} times`)
+  await page.unroute('**/export*'); await open('ready')
   const words = page.locator('aside p button[aria-expanded]')
   for (let i = 0; i < await words.count(); i++) {
     const label = await words.nth(i).getAttribute('aria-label')
@@ -313,7 +381,7 @@ try {
   await step('an update is ready', async () => { await page.clock.fastForward('01:00:00'); await install().waitFor({ timeout: 3000 }) })
   await step('an update is downloading', () => install().click())
   if (await page.getByRole('progressbar', { name: 'Downloading MontCS 0.2.0' }).getAttribute('aria-valuenow') !== '42') { failed++; console.log('✗ the download does not show how far it is') }
-  await fetch(BASE + '/scenario', { method: 'POST', body: JSON.stringify({ name: 'recording' }) })
+  await become('song')
   await step('an update that waits for a job', async () => { await page.evaluate(() => window.downloaded()); await page.getByText('Install it when the current job is done.').first().waitFor({ timeout: 3000 }) })
   if (await told() !== 'check,check,download') { failed++; console.log('✗ an update does not wait for the job', await told()) }
   await fetch(BASE + '/scenario', { method: 'POST', body: JSON.stringify({ name: 'ready' }) })
@@ -322,9 +390,9 @@ try {
   await open('ready', 'main', { width: 720, height: 560 }, false, true)
   await page.clock.fastForward('01:00:00'); await install().click()
   await step('an update is downloading, in the smallest window', () => page.getByRole('progressbar', { name: 'Downloading MontCS 0.2.0' }).waitFor({ timeout: 3000 }))
-  await page.getByRole('button', { name: 'Close' }).click(); await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Cancel: Downloading MontCS 0.2.0' }).click(); await page.waitForTimeout(500)
   await page.evaluate(() => window.downloaded()); await install().waitFor({ timeout: 3000 })
-  if (await told() !== 'check,check,download') { failed++; console.log('✗ an update restarts MontCS after its message was closed', await told()) }
+  if (await told() !== 'check,check,download') { failed++; console.log('✗ an update restarts MontCS after it was cancelled', await told()) }
   // with motion, the signature is the WebGL sticker (where the browser has WebGL2; otherwise the SVG again)
   await open('ready', 'main', undefined, true)
   await page.locator('header canvas').waitFor({ state: 'visible', timeout: 5000 }).catch(() => console.log('    (no WebGL2 here: the SVG signature)'))

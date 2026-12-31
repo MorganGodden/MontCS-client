@@ -88,11 +88,22 @@ start, end = SHOTS[0]["times"][0], SHOTS[-1]["times"][-1]
 DRAFT = {"song": "s1", "style": "velocity", "seconds": round(end - start, 2), "minimum": 61, "maximum": 90, "problem": "", "shots": SHOTS,
          "spare": ["s0", "s1"], "missing": 0, "record_seconds": 0, "hold": ["gun", "portal", "burn"],
          "preset": {"timing": "snap", "shots": 0, "zoom_headshot": 1.5, "shake_headshot": 1.5, "headshot": 1.2, "base": 0, "zoom": 0, "shake": 0, "flash": 0, "color": "", "vignette": "", "killfeed": True}}
-RECORDING = {"id": 7, "kind": "start", "label": "Recording clips", "state": "running", "text": "Recording clip 3 of 7", "fraction": 0.42}
+def job(kind, label, text, **more):  # as job_view in app.py gives one
+    return {"id": 7, "kind": kind, "label": label, "state": "running", "text": text, "at": None, "fraction": 0.42, "left": 190,
+            "blocks": kind in ("start", "again", "export", "move"), "stops": kind not in ("preview", "camera"), "cancelling": False, **more}
+RECORDING = job("start", "Getting your clips ready", "Recording in CS2", at={"clip": "c3", "number": 3, "count": 7, "cam": False})
+SONG_JOB = job("music", "Adding your song", "Finding the beat", fraction=0.68, left=10)
 SCENARIOS = {
     "first-run": dict(BASE, songs=[], matches=[], videos=[], clips=[]),
     "matches": dict(BASE, matches=[], videos=[], clips=[]),
     "recording": dict(BASE, clips=clips(ready=False), jobs=[RECORDING]),
+    "cancelling": dict(BASE, clips=clips(ready=False), jobs=[RECORDING | {"cancelling": True}]),
+    "fetching": dict(BASE, clips=clips(), jobs=[RECORDING | {"at": None, "text": "Reading match 2 of 5", "fraction": None, "left": None}]),
+    "exporting": dict(BASE, clips=clips(), jobs=[job("export", "Making your video", "Adding effects: 9 of 12 clips are done", at={"clip": "c4"}, left=40)]),
+    "song": dict(BASE, clips=clips(), jobs=[SONG_JOB]),
+    "waiting": dict(BASE, clips=clips(), jobs=[SONG_JOB, RECORDING | {"id": 8, "state": "waiting", "text": "", "at": None, "fraction": None, "left": None}]),
+    "first-song": dict(BASE, songs=[], matches=[], videos=[], clips=[], jobs=[SONG_JOB]),
+    "preparing": dict(BASE, clips=clips(ready=False), jobs=[job("preview", "Preparing the preview", "Making small copies of your clips")]),
     "short": dict(BASE, clips=clips()),
     "ready": dict(BASE, clips=clips()),
     "unrecorded": dict(BASE, clips=[c | {"recorded": c["id"] != "c2", "ready": c["id"] != "c2"} if c["id"][0] == "c" else c for c in clips()]),
@@ -173,6 +184,9 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/scenario":
             scenario = body["name"]
             LOOKS = {"looks": {}, "default": None, "kept": False}
+            return self.answer({"ok": True})
+        if path.startswith("/jobs/"):
+            scenario = {"recording": "cancelling", "waiting": "song"}.get(scenario, "ready")
             return self.answer({"ok": True})
         if path == "/draft":
             s = SCENARIOS[scenario]

@@ -2,7 +2,8 @@
 
 It answers only on 127.0.0.1, on a port the system picks, and only with the token it prints at start-up:
 {"ready": true, "port": N, "token": T} on stdout. It stops when its stdin closes, that is when the shell is gone.
-After that line, stdout also carries events for the shell: {"event": "cs2-closed"} when the player has closed CS2.
+After that line, stdout also carries events for the shell: {"event": "cs2-closed"} when the player has closed CS2, and
+{"event": "busy", "doing": "Making your video"} when a job starts that quitting would cancel, with null when it is over.
 Subcommands, for the frozen build where there is no python -m: inject (see csdm.inject), yt-dlp ARGS."""
 import hashlib
 import importlib.util
@@ -20,6 +21,7 @@ import tempfile
 import threading
 import time
 import traceback
+from collections import Counter
 from contextlib import suppress
 from datetime import datetime
 from functools import lru_cache
@@ -69,9 +71,12 @@ YTDLP = [*csdm.ENGINE, "yt-dlp", "--js-runtimes", str(JS), "--no-playlist", "--n
 
 app = Flask(__name__)
 work = queue.Queue()
-jobs = []  # the last 50, newest last: {"id", "kind", "label", "state": waiting|running|done|failed, "text", "fraction"}
+jobs = []  # the last 50, newest last: {"id", "kind", "label", "state": waiting|running|done|failed|cancelled, "text", ...}
 job_ids = itertools.count()
-stopping = threading.Event()  # set when the app closes: preparing clips stops after the one it is at, and goes on next time
+turn = threading.Lock()  # held while a job starts or is cancelled, so a cancel never ends the next one
+stopping = threading.Event()  # set when the app closes: no other job starts
+BLOCKS = {"start", "again", "export", "move"}  # the page lets the person do nothing else meanwhile: it would be lost, or break it
+BACKGROUND = {"preview", "camera"}  # nobody asked for these: they make way for the ones above, and start again by themselves
 # (clip id, camera angle or None for first person): why that footage cannot be shown. It keeps its place in the video and
 # says so: nothing else is ever played or exported for it. Forgotten when the next recording tries again.
 broken = {}
@@ -80,25 +85,71 @@ SWITCH_EARLY = 0.15  # seconds before the last kill a "switch" clip goes from fi
 
 # --- Background work -----------------------------------------------------
 
-def submit(kind, label, task, **extra):
-    job = {"id": next(job_ids), "kind": kind, "label": label, "state": "waiting", "text": "", "fraction": None, **extra}
+def submit(kind, label, task, undo=None, adds=None, **extra):
+    """undo: for a cancelled job, takes back what was there before it began, such as an uploaded file. adds: the song or
+    demo a job adds. Asked for twice it is one job: cancelling the second would take away what the first added."""
+    if adds and (same := next((j for j in jobs if j["adds"] == adds and j["state"] in ("waiting", "running")), None)):
+        return same
+    job = {"id": next(job_ids), "kind": kind, "label": label, "state": "waiting", "text": "", "at": None,
+           "blocks": kind in BLOCKS, "stops": kind not in BACKGROUND, "cancelling": False, "undo": undo, "adds": adds, **extra}
+    if kind in BLOCKS:
+        for other in [j for j in jobs if j["kind"] in BACKGROUND]:
+            cancel(other)
     jobs.append(job)
     del jobs[:-50]  # the page shows the last 12; the queue keeps its own reference to a waiting job
     work.put((job, task))
     return job
 
 
-def run_job(job, task):
-    def progress(text, fraction=None, expect=None):
-        """Either a real fraction, or how many seconds this step is expected to take."""
-        job.update(text=text, fraction=fraction, expect=expect, since=time.monotonic())
+def cancel(job):
+    """Ends a job: at once while it waits, else as soon as that leaves nothing half done (csdm.go_on)."""
+    with turn:
+        if job["state"] == "waiting":
+            job["state"] = "cancelled"
+            job["undo"] and job["undo"]()
+        elif job["state"] == "running":
+            job["cancelling"] = True
+            csdm.cancelled.set()
 
-    job["state"] = "running"
+
+def tell_shell(**event):
+    """A line for the shell (watch_engine in main.rs). One write: other threads print too."""
+    sys.stdout.write(json.dumps(event) + "\n")
+    sys.stdout.flush()
+
+
+def run_job(job, task):
+    def progress(text, fraction=None, expect=None, later=0, at=None):
+        """How far the job is. expect: the seconds this step takes. fraction: how much of it is done; once that says
+        something, its own pace counts instead. later: the seconds the steps after it take. at: the clip it is at, and
+        its number among those the job records (whole)."""
+        csdm.go_on()
+        now = time.monotonic()
+        if fraction is None or job.get("fraction") is None or fraction < job["fraction"]:
+            job["since"] = now  # another step
+        job["fraction"] = fraction
+        if fraction and fraction > 0.1:
+            expect = (now - job["since"]) / fraction
+        left = expect and expect * (1 - (fraction or 0))
+        job.update(text=text, at=at, later=later, ends=left and now + left)
+
+    with turn:
+        if job["state"] == "cancelled" or stopping.is_set():
+            return
+        csdm.cancelled.clear()
+        job.update(state="running", began=time.monotonic(), since=time.monotonic(), share=None)
+    if job["stops"]:
+        tell_shell(event="busy", doing=job["label"])
     try:
         job.update(text=task(progress) or "", state="done")
+    except csdm.Cancelled:
+        job.update(state="cancelled", text="")
+        job["undo"] and job["undo"]()
     except Exception as error:
         traceback.print_exc()
         job.update(state="failed", text=str(error))
+    if job["stops"]:
+        tell_shell(event="busy", doing=None)
 
 
 def worker():
@@ -128,19 +179,31 @@ def watch_cs2():
     while True:
         try:
             if watch.look():
-                sys.stdout.write(json.dumps({"event": "cs2-closed"}) + "\n")  # one write: other threads print too
-                sys.stdout.flush()
+                tell_shell(event="cs2-closed")
         except Exception:  # a look that fails must not end the watching
             traceback.print_exc()
         time.sleep(3)
 
 
 def job_view(job):
-    view = {k: job[k] for k in job if k not in ("expect", "since")}
-    if job["state"] == "running" and job.get("expect"):
-        passed = time.monotonic() - job["since"]
-        view.update(fraction=min(passed / job["expect"], 0.97), left=max(job["expect"] - passed, 0))
+    """A job for the page. How far all of it is goes by time: what has passed next to what is left, and never back.
+    fraction and left are None while nobody knows how long it takes."""
+    view = {k: v for k, v in job.items() if k not in ("since", "began", "ends", "later", "share", "undo", "adds")} | {"fraction": None, "left": None}
+    if job["state"] == "running" and job.get("ends"):
+        now = time.monotonic()
+        left, passed = max(job["ends"] - now, 0) + job["later"], now - job["began"]
+        job["share"] = max(job["share"] or 0, min(passed / max(passed + left, 1e-3), 0.99))
+        view.update(fraction=job["share"], left=left)
     return view
+
+
+@app.post("/jobs/<int:job_id>/cancel")
+def cancel_job(job_id):
+    job = next((j for j in jobs if j["id"] == job_id), None) or abort(404)
+    if not job["stops"]:
+        raise ValueError("MontCS does this by itself, when nothing else is running")
+    cancel(job)
+    return jsonify(ok=True)
 
 
 # --- Library -------------------------------------------------------------
@@ -569,7 +632,7 @@ def move_folder():
     if moving():
         raise ValueError("MontCS is moving your files. Wait until that is done.")
     kind, target = asked.get("kind"), folders.check(asked.get("kind"), asked.get("path"))
-    return submit("move", f"Moving your {folders.NAMES[kind]}", lambda progress: folders.move(kind, target, progress, stopping), folder=kind)
+    return submit("move", f"Moving your {folders.NAMES[kind]}", lambda progress: folders.move(kind, target, progress), folder=kind)
 
 
 @app.post("/clips/<clip_id>/never")
@@ -667,11 +730,12 @@ def thumb(kind, name):
     video = folder / name
     if video.parent != folder or video.suffix != ".mp4" or not video.is_file():
         abort(404)
-    picture = THUMBS / f"{video.stem}.jpg"
+    size = 1600 if "large" in request.args else 640  # large: behind the page's title card
+    picture = THUMBS / f"{video.stem}{'.large' if size > 640 else ''}.jpg"
     with thumbs:
         if not picture.exists() or picture.stat().st_mtime < video.stat().st_mtime:
             # a clip at its first kill; a finished video half way
-            edit.thumbnail(video, csdm.LEAD / csdm.TICK if kind == "clips" else read_media(video, video.stat().st_mtime)["seconds"] / 2, picture)
+            edit.thumbnail(video, csdm.LEAD / csdm.TICK if kind == "clips" else read_media(video, video.stat().st_mtime)["seconds"] / 2, picture, size)
     return send_from_directory(THUMBS, picture.name)
 
 
@@ -683,7 +747,6 @@ def show_draft():
     # a recorded gun cam used in another way (whole, from the kill) needs other small copies, but not CS2
     if unprepared(best["clips"]) and not any(j["kind"] == "camera" and j["state"] in ("waiting", "running") for j in jobs):
         submit("camera", "Preparing the gun cam", lambda progress: prepare_cameras(best["clips"], progress))
-    seconds = sum(c["end"] - c["start"] for c in missing) / csdm.TICK
     # video: the small copies to play, none until they are made. failed: why they never will be
     shots = [{k: s[k] for k in ("id", "times", "source", "length", "drop", "transition", "camera", "parent")}
              | {"part": s.get("part"), "black": s.get("black"), "curve": edit.curve(s, best["preset"]), "steps": s.get("steps"), "radar": s.get("radar"), "hold": s.get("hold", 0),
@@ -697,7 +760,7 @@ def show_draft():
     return jsonify(song=best["song"], style=best["style"], seconds=best["seconds"], problem=best["problem"],
                    minimum=best["minimum"], maximum=best["maximum"],
                    shots=shots, spare=[i for i in best["usable"] if i not in {s["id"] for s in shots}],
-                   missing=len(missing), record_seconds=30 * len({c["demo"] for c in missing}) + 6 * seconds,
+                   missing=len(missing), record_seconds=csdm.record_seconds(missing),
                    preset={k: v for k, v in best["preset"].items() if k not in ("transitions", "drop", "moves")}, hold=moves.HOLD)
 
 
@@ -728,12 +791,18 @@ def add_demo():
     demo = receive(DEMOS, ".dem", check=b"PBDEMS2\0")
     if modified := request.args.get("modified", type=float):
         os.utime(demo, (modified, modified))  # csdm takes the match date from the file
+    new = not (DATA / f"analysis/{demo.stem}.json").exists()
 
     def task(progress):
-        if not (DATA / f"analysis/{demo.stem}.json").exists():
+        if new:
             progress("Reading the demo", expect=10)
             csdm.analyse(demo)
-    return submit("demo", f"Adding {request.args.get('name', 'a demo')}", task)
+
+    def undo():
+        if new:
+            demo.unlink(missing_ok=True)
+            demo.with_suffix(".name").unlink(missing_ok=True)
+    return submit("demo", f"Adding {request.args.get('name', 'a demo')}", task, undo, demo.stem)
 
 
 def fetch_matches(progress):
@@ -753,10 +822,12 @@ def fetch_matches(progress):
                 folders.bring(Path(f"{source}.info"), Path(f"{demo}.info"))  # csdm reads the match date from it
                 try:
                     csdm.analyse(demo)
-                except (RuntimeError, OSError):
-                    traceback.print_exc()
+                except (RuntimeError, OSError, csdm.Cancelled) as error:
                     demo.unlink()
                     Path(f"{demo}.info").unlink()
+                    if isinstance(error, csdm.Cancelled):  # the matches before it stay
+                        raise
+                    traceback.print_exc()
                     broken += 1
                     continue
                 added += 1
@@ -780,9 +851,21 @@ def remove_demo(demo):
 
 # --- Adding music --------------------------------------------------------
 
-def prepare_song(path):
+def add_song(label, song, task):
+    """The job that adds a song. Cancelled, nothing of it stays, unless it was there before."""
+    new = not any(MUSIC.glob(f"{song}.*.beats.json"))
+
+    def undo():
+        for f in MUSIC.glob(f"{song}*") if new else ():  # also what yt-dlp was still writing
+            f.unlink()
+    return submit("music", label, task, undo, song)
+
+
+def prepare_song(path, progress):
+    progress("Finding the beat", expect=10)
     try:
         edit.analyse_music(path)
+        csdm.go_on()
     except (ValueError, subprocess.CalledProcessError) as error:
         path.unlink()
         raise ValueError(str(error) if isinstance(error, ValueError) else "This file has no readable audio") from error
@@ -794,7 +877,7 @@ def add_music_file():
     if suffix not in AUDIO_TYPES:
         raise ValueError("Use an audio file: " + ", ".join(sorted(s[1:] for s in AUDIO_TYPES)))
     path = receive(MUSIC, suffix)
-    return submit("music", f"Adding {request.args['name']}", lambda progress: progress("Finding the beat", expect=10) or prepare_song(path))
+    return add_song(f"Adding {request.args['name']}", path.stem, lambda progress: prepare_song(path, progress))
 
 
 @app.delete("/music/<song>")
@@ -841,19 +924,18 @@ def download_music():
     song = hashlib.sha256(url.encode()).hexdigest()
 
     def task(progress):
-        progress("Downloading the song", expect=20)
-        got = subprocess.run([*YTDLP, "-f", "bestaudio", "-x", "--audio-format", "m4a", "--match-filters",
-                              "duration<1200 & !is_live", "--print", "title", "--no-simulate",
-                              "-o", str(MUSIC / f"{song}.%(ext)s"), "--", url], capture_output=True, text=True)
+        progress("Downloading the song", expect=20, later=10)
+        got = csdm.run([*YTDLP, "-f", "bestaudio", "-x", "--audio-format", "m4a", "--match-filters",
+                        "duration<1200 & !is_live", "--print", "title", "--no-simulate",
+                        "-o", str(MUSIC / f"{song}.%(ext)s"), "--", url])
         path = MUSIC / f"{song}.m4a"
         if got.returncode or not path.exists():
             print(got.stderr, file=sys.stderr)
             # yt-dlp skips a track the duration filter rejects without an error
             raise ValueError(BROKEN_LINKS if got.stderr.strip() else "Only tracks under 20 minutes work")
         (MUSIC / f"{song}.name").write_text(got.stdout.strip().splitlines()[0])
-        progress("Finding the beat", expect=10)
-        prepare_song(path)
-    return submit("music", "Adding your song", task)
+        prepare_song(path, progress)
+    return add_song("Adding your song", song, task)
 
 
 # --- Making a video ------------------------------------------------------
@@ -863,13 +945,15 @@ def needs_preview(clip):
             and (not fresh(PREVIEW / f"{clip['id']}.mp4", clip["clip"]) or offers(clip["id"]) == {}))
 
 
-def find_offers(demo, clips, progress):
+LOOK, COPY = 10, 3  # seconds, measured: finding a clip's transitions, and making its small copies
+
+
+def find_offers(demo, clips, progress, later=0):
     """Look for what the transitions can use in these clips of one demo."""
-    progress("Looking for transitions", expect=20 + 3 * len(clips))
+    progress("Looking for transitions", expect=20 + LOOK * len(clips), later=later)
     try:
         for c, states in zip(clips, csdm.positions(demo, clips)):
-            if stopping.is_set():
-                return
+            csdm.go_on()
             moves.study(c, states, csdm.steam_id(), PREVIEW / c["id"])
     except Exception:  # no internet for the outline model, a demo that is too old: ordinary transitions still work
         traceback.print_exc()
@@ -878,14 +962,14 @@ def find_offers(demo, clips, progress):
                 (PREVIEW / f"{c['id']}.json").write_text("null")
 
 
-def prepare_previews(clips, progress):
+def prepare_previews(clips, progress, later=0):
+    """later: the seconds of work that comes after this, for the progress."""
     todo = list({c["id"]: c for c in clips if needs_preview(c)}.values())
     # The copies first, also of clips that only have to be looked at again: what they show is from the same version.
     # If this is interrupted, the clips still need looking at, so it starts over.
+    looks = lambda clips: sum(20 + LOOK * n for n in Counter(c["demo"] for c in clips).values())
     for n, c in enumerate(todo):
-        if stopping.is_set():
-            return
-        progress("Making small copies of your clips", fraction=n / len(todo))
+        progress("Making small copies of your clips", fraction=n / len(todo), expect=COPY * len(todo), later=looks(todo) + later)
         try:
             (PREVIEW / f"{c['id']}.json").unlink(missing_ok=True)  # what another recording showed: looked for again below
             edit.make_preview(c["clip"], PREVIEW / c["id"])
@@ -894,10 +978,10 @@ def prepare_previews(clips, progress):
         except (RuntimeError, OSError, subprocess.CalledProcessError):
             traceback.print_exc()
             broken[c["id"], None] = "Its recording is there, but MontCS could not read it."
-    for demo in {c["demo"] for c in todo if not offers(c["id"])}:
-        if stopping.is_set():
-            return
-        find_offers(demo, [c for c in todo if c["demo"] == demo and not offers(c["id"])], progress)
+    todo = [c for c in todo if not offers(c["id"])]
+    for demo in dict.fromkeys(c["demo"] for c in todo):
+        here, todo = [c for c in todo if c["demo"] == demo], [c for c in todo if c["demo"] != demo]
+        find_offers(demo, here, progress, looks(todo) + later)
 
 
 def filmed(clip):
@@ -912,11 +996,11 @@ def unprepared(clips):
     return [c for c, path, stem in found if not (fresh(path, *filmed(c)) and fresh(PREVIEW / f"{stem}.mp4", path))]
 
 
-def prepare_cameras(clips, progress):
+def prepare_cameras(clips, progress, later=0):
     """The joined recordings and small copies the free-camera shots need, once their recordings are there."""
     todo = unprepared(clips)
     for n, c in enumerate(todo):
-        progress("Making small copies of the gun cam shots", fraction=n / len(todo))
+        progress("Making small copies of the gun cam shots", fraction=n / len(todo), expect=2 * COPY * len(todo), later=later)
         path, stem = footage(c)
         try:
             if c["camera"]["shape"] == "switch" and not fresh(path, *filmed(c)):
@@ -925,6 +1009,13 @@ def prepare_cameras(clips, progress):
         except (RuntimeError, OSError, subprocess.CalledProcessError):
             traceback.print_exc()
             broken[c["id"], c["camera"]["angle"]] = "Its gun cam recording is there, but MontCS could not read it."
+
+
+def whole(progress, done, count, after):
+    """csdm.record's progress on one match, as part of all the clips a job records: done before it, count in all, and
+    after: the seconds the rest takes."""
+    return lambda text, later=0, number=0, shot=None, **how: progress(text, later=later + after, at={
+        "number": done + number, "count": count, "clip": shot and shot["id"], "cam": bool(shot and shot.get("cam"))}, **how)
 
 
 def more_clips(more, known):
@@ -955,25 +1046,29 @@ def start():
             except RuntimeError as error:
                 notes.append(str(error))
         broken.clear()  # try those again
+        done = 0
         while True:
+            csdm.go_on()
             best = choose(body)
             clips = best["clips"] + more_clips(more, known)  # the video's own first
-            prepare_previews(clips, progress)
-            prepare_cameras(best["clips"], progress)
+            later = csdm.record_seconds(to_record(clips))
+            prepare_previews(clips, progress, later)
+            prepare_cameras(best["clips"], progress, later)
             missing = to_record(clips)
             if not missing or best["problem"] and not more:
                 break
             # One match at a time. A clip that fails stays in the video, which then says so.
             group = [c for c in missing if c["demo"] == missing[0]["demo"]]
-            later = len(missing) - len(group)
+            others = [c for c in missing if c["demo"] != missing[0]["demo"]]
             try:
-                csdm.record(group[0]["demo"], csdm.steam_id(), group, lambda text, **how: progress(
-                    f"{text}, {later} more after this" if later else text, **how))
+                csdm.record(group[0]["demo"], csdm.steam_id(), group, whole(
+                    progress, done, done + len(missing), csdm.record_seconds(others) + 20 + (COPY + LOOK) * len(missing)))
             except csdm.Blocked:
                 raise
             except (RuntimeError, OSError) as error:
                 traceback.print_exc()
                 notes.append(str(error))
+            done += len(group)
             for c in group:
                 if not clip_file(c).exists():
                     broken[c["id"], c.get("cam")] = ("CS2 could not record its gun cam." if c.get("cam") else "CS2 could not play it "
@@ -993,23 +1088,28 @@ def record_again():
         raise ValueError("CS2 is running. Close it first, this would force-close your game.")
 
     def task(progress):
-        notes, failed = [], 0
-        for n, demo in enumerate(demos := list(dict.fromkeys(c["demo"] for c in clips))):
-            group = [{**c, "cam": angle} for c in clips if c["demo"] == demo for angle in outdated(c)]
-            later, began = len(demos) - n - 1, time.time()
+        notes, failed, done = [], 0, 0
+        todo = [{**c, "cam": angle} for c in clips for angle in outdated(c)]
+        for demo in dict.fromkeys(s["demo"] for s in todo):
+            group, began = [s for s in todo if s["demo"] == demo], time.time()
+            others = [s for s in todo[done:] if s["demo"] != demo]
             try:
-                csdm.record(demo, csdm.steam_id(), group, lambda text, **how: progress(
-                    f"{text}, {later} more {'match' if later == 1 else 'matches'} after this" if later else text, **how), again=True)
+                csdm.record(demo, csdm.steam_id(), group, whole(
+                    progress, done, len(todo), csdm.record_seconds(others) + 20 + (COPY + LOOK) * len(todo)), again=True)
             except csdm.Blocked:
                 raise
             except (RuntimeError, OSError) as error:
                 traceback.print_exc()
                 notes.append(str(error))
+            done += len(group)
             failed += len({s["id"] for s in group if clip_file(s).stat().st_mtime < began})
         prepare_previews([c for c in library() if c["id"] in asked], progress)
         if failed:  # the old recording stays, and stays marked
             raise RuntimeError(" ".join([f"CS2 could not record {failed} {'clip' if failed == 1 else 'clips'} again. The old recordings are still there.", *notes]))
     return submit("again", "Recording clips again", task)
+
+
+RENDER = 2.5  # seconds an export takes for each second of video, in each format (measured)
 
 
 @app.post("/export")
@@ -1032,14 +1132,18 @@ def export():
     checked()
 
     def task(progress):
-        prepare_cameras(checked()["clips"], progress)
+        best = checked()
+        takes = RENDER * best["seconds"] * len(formats)
+        prepare_cameras(best["clips"], progress, takes)
         best = checked()  # again: these clips may have been published in the meantime, or their gun cam may be damaged
         line = best["line"]
         for shot, clip in zip(line["shots"], best["clips"]):
             shot.update(clip=footage(clip)[0], art=PREVIEW / clip["id"])
         name = f"{datetime.now():%Y-%m-%d %H.%M.%S} {best['style'] or look_name(body)}"
         with tempfile.TemporaryDirectory(dir=DATA) as tmp:
-            made = edit.render(line, find_song(best["song"]), best["preset"], formats, Path(tmp), Path(tmp) / name, progress)
+            made = edit.render(line, find_song(best["song"]), best["preset"], formats, Path(tmp), Path(tmp) / name,
+                               lambda text, shot, **how: progress(text, expect=takes, at={"clip": best["clips"][shot]["id"]}, **how))
+            csdm.go_on()
             note = {"clips": list(dict.fromkeys(c["id"] for c in best["clips"])), "song": best["song"], "style": best["style"],
                     "seconds": line["seconds"], **({} if best["style"] else {"look": look_name(body)}), "made": recipe(best, body)}
             (OUT / f"{name}.json").write_text(json.dumps(note))
@@ -1150,9 +1254,11 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     finally:
-        stopping.set()
+        with turn:
+            stopping.set()
+            csdm.cancelled.set()
         if any(j["state"] == "running" for j in jobs):
-            print("Finishing the current job so your CS2 settings are restored...")
+            print("Stopping the current job, and putting your CS2 settings back...")
         while not work.empty():
             work.get_nowait()
         work.put(None)

@@ -4,7 +4,8 @@ import json
 import re
 import subprocess
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from functools import partial
 from pathlib import Path
 
 import cv2
@@ -639,8 +640,9 @@ def put_back(image):
     return raw
 
 
-def render_shot(shot, preset, first, last, out, vertical, before=None):
-    """Write output frames first..last-1. They begin with the transition out of the shot `before`, if one is given."""
+def render_shot(shot, preset, first, last, out, vertical, before=None, drew=lambda frames: None):
+    """Write output frames first..last-1. They begin with the transition out of the shot `before`, if one is given.
+    drew is told how many there are so far."""
     color = ["-colorspace", "bt709", "-color_range", "tv"]
     kind, length = shot["transition"] if before else (None, 0)
     hold = shot.get("hold", 0) if before else 0  # frames of the old kill before the move starts
@@ -677,6 +679,8 @@ def render_shot(shot, preset, first, last, out, vertical, before=None):
         return put_back(moves.through_scope(full_colour(image), now, then)) if now[1] else image
     try:
         for k, image in enumerate(source_frames(shot, preset, first, last)):
+            csdm.go_on()
+            drew(k)
             image = clean(image, shot, k)
             if k < length:
                 if (fresh := next(old, None)) is not None:
@@ -769,16 +773,25 @@ def mix_audio(timeline, music_path, preset):
 def run_ffmpeg(args, seconds, report):
     """Run ffmpeg and report how far it is, from 0 to 1."""
     p = subprocess.Popen([csdm.FFMPEG, "-v", "error", "-y", "-progress", "pipe:1", *args], stdout=subprocess.PIPE, text=True)
-    for line in p.stdout:
-        key, _, value = line.strip().partition("=")
-        if key == "out_time_us" and value.isdigit():
-            report(min(int(value) / 1e6 / seconds, 1))
+    try:
+        for line in p.stdout:
+            key, _, value = line.strip().partition("=")
+            if key == "out_time_us" and value.isdigit():
+                report(min(int(value) / 1e6 / seconds, 1))
+    except BaseException:  # cancelled
+        p.kill()
+        p.wait()
+        raise
     if p.wait():
         raise RuntimeError("ffmpeg failed. The terminal shows why.")
 
 
+DRAWING = 0.9  # measured: how much of the time an export takes goes to drawing the clips; joining them is the rest
+
+
 def render(timeline, music_path, preset, formats, work, out, progress=lambda text, **_: None):
-    """Make the video in each format. Each shot of the timeline needs its recorded "clip" and the path of its "art"."""
+    """Make the video in each format. Each shot of the timeline needs its recorded "clip" and the path of its "art".
+    progress also gets the number of the shot it is at."""
     shots = timeline["shots"]
     first, last = (round(timeline[k] * OUT_FPS) for k in ("start", "end"))
     seconds = (last - first) / OUT_FPS
@@ -792,14 +805,18 @@ def render(timeline, music_path, preset, formats, work, out, progress=lambda tex
 
     videos = []
     for n, kind in enumerate(f for f in FORMATS if f in formats):
-        report = lambda text, part: progress(text, fraction=(n + part) / len(formats))
+        report = lambda text, part, shot: progress(text, fraction=(n + part) / len(formats), shot=min(int(shot), len(shots) - 1))
         parts = [work / f"{kind}{i}.mp4" for i in range(len(shots))]
+        drawn = [0] * len(shots)  # frames
         with ThreadPoolExecutor(4) as pool:
-            jobs = [pool.submit(render_shot, shot, preset, starts[i], ends[i], parts[i], kind == "vertical",
-                                shots[i - 1] if ours[i] else None) for i, shot in enumerate(shots)]
-            for done, job in enumerate(as_completed(jobs), 1):
-                job.result()
-                report("Adding effects", 0.5 * done / len(shots))
+            going = {pool.submit(render_shot, shot, preset, starts[i], ends[i], parts[i], kind == "vertical",
+                                 shots[i - 1] if ours[i] else None, partial(drawn.__setitem__, i)) for i, shot in enumerate(shots)}
+            while going:
+                over, going = wait(going, timeout=0.5, return_when=FIRST_COMPLETED)
+                for job in over:
+                    job.result()
+                done = len(shots) - len(going)
+                report(f"Adding effects: {done} of {len(shots)} clips are done", DRAWING * min(sum(drawn) / (sum(ends) - sum(starts)), 1), done)
 
         # the montage before a video ends in black, over whatever the preset does to a picture
         dark = lambda i: f",fade=out:{round(shots[i]['black'] * OUT_FPS) - starts[i]}:1" if shots[i].get("black") else ""
@@ -823,7 +840,7 @@ def render(timeline, music_path, preset, formats, work, out, progress=lambda tex
         run_ffmpeg([*inputs, "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", str(sound), "-filter_complex",
                     ";".join(graph), "-map", "[v]", "-map", "[a]", *ENCODE, "-preset", "p5", "-cq", "23",
                     "-c:a", "aac", "-b:a", "256k", "-t", f"{seconds:.4f}", "-movflags", "+faststart", str(videos[-1])],
-                   seconds, lambda part: report("Writing the video", 0.5 + 0.5 * part))
+                   seconds, lambda part: report("Writing the video", DRAWING + (1 - DRAWING) * part, part * len(shots)))
         for p in parts:
             p.unlink()
     return videos
@@ -871,11 +888,11 @@ def media(path):
             "rate": int(found["format"]["bit_rate"])}
 
 
-def thumbnail(video, at, out):
-    """One picture of a video, `at` seconds in, 640 on its longest side."""
+def thumbnail(video, at, out, size=640):
+    """One picture of a video, `at` seconds in, `size` on its longest side."""
     part = out.with_name(f"{out.stem}.part.jpg")
     subprocess.run([csdm.FFMPEG, "-v", "error", "-y", "-ss", f"{at:.3f}", "-i", str(video), "-frames:v", "1", "-vf",
-                    "scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2", str(part)], check=True)
+                    f"scale={size}:{size}:force_original_aspect_ratio=decrease:force_divisible_by=2", str(part)], check=True)
     part.replace(out)
 
 
@@ -907,7 +924,7 @@ def shrink(source, megabytes, work, progress=lambda text, **_: None):
         run_ffmpeg(["-i", str(source), "-vf", scale, "-c:v", "h264_nvenc", "-tune", "hq", "-preset", "p6", "-rc", "vbr",
                     "-multipass", "fullres", "-b:v", f"{video:.0f}", "-maxrate", f"{video * 1.5:.0f}",
                     "-bufsize", f"{video * 2:.0f}", *COLOR, "-c:a", "aac", "-b:a", f"{audio:.0f}",
-                    "-movflags", "+faststart", str(out)], seconds, lambda part: progress("Making it smaller", fraction=part))
+                    "-movflags", "+faststart", str(out)], seconds, lambda part: progress("Making it smaller", fraction=part, expect=seconds / 4))
         size = out.stat().st_size / 1e6
         if size <= megabytes:
             return out
