@@ -1,5 +1,7 @@
 # Every push to main is a release: checked, built, opened once, then put on the server, where the app's updater and the
 # website find it. Whatever fails, nothing reaches anyone. By hand on another branch it does all but the last part.
+# Actions are pinned to a commit: a tag can be moved. Only `sign` and `publish` have keys, in the environment `release`, which
+# only main may use. They take nothing from a cache, which the build could have filled.
 # Ubuntu 22.04: both PyInstaller and Tauri bind to the build machine's glibc, so the oldest supported one runs everywhere.
 name: release
 on:
@@ -24,17 +26,17 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.14"  # requirements.lock holds cp314 wheels
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - run: rustup toolchain install 1.101.0 --profile minimal --no-self-update && rustup default 1.101.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: src-tauri
       - name: The next version number
@@ -50,50 +52,80 @@ jobs:
           sudo apt-get install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl gstreamer1.0-pulseaudio gstreamer1.0-alsa
           sudo apt-get install -y xvfb imagemagick  # scripts/try.sh
       - name: CS Demo Manager, ffmpeg and the page (pinned and hash-checked)
-        run: ./setup.sh
+        run: |
+          python3 -m venv .venv && ./scripts/install-locked.sh .venv
+          PIP_NO_INDEX=1 ./setup.sh  # so it finds its Python packages there, and may not fetch others
       - name: Tests (those that need a graphics card are skipped, so run them on a PC with one)
         run: .venv/bin/python test_edit.py
       - name: Engine and installers
         run: ./scripts/release.sh
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          # Repository variables and secrets: see "Releases" in the README.
+          # Repository variables: see "Releases" in the README.
           MONTCS_SERVER: ${{ vars.MONTCS_SERVER }}
           UPDATER_PUBKEY: ${{ vars.UPDATER_PUBKEY }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Open it once
         run: ./scripts/try.sh src-tauri/target/release/bundle/appimage/*.AppImage "$RUNNER_TEMP/window.png"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         if: always()
         with:
           name: window
           path: ${{ runner.temp }}/window.png
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: montcs-linux
-          path: |
-            src-tauri/target/release/bundle/appimage/*.AppImage
-            src-tauri/target/release/bundle/appimage/*.AppImage.sig
+          path: src-tauri/target/release/bundle/appimage/*.AppImage
           compression-level: 0  # an AppImage is compressed already
           retention-days: 14
 
-  publish:
+  sign:
     needs: [page, linux]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    environment: release
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # the notes are the commits since the last release
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - run: npm ci --prefix ui --ignore-scripts  # for Tauri's signer, the only thing in it that runs here
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: montcs-linux
           path: build
+      - name: Sign it for this version
+        run: ui/node_modules/.bin/tauri signer sign --app-version "$VERSION" "build/MontCS_${VERSION}_amd64.AppImage"
+        env:
+          VERSION: ${{ needs.linux.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: signature
+          path: build/*.sig
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [linux, sign]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0  # the notes are the commits since the last release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: montcs-linux
+          path: build
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: signature
+          path: build
       - name: Put it on the server
         env:
+          VERSION: ${{ needs.linux.outputs.version }}
           MONTCS_SERVER: ${{ vars.MONTCS_SERVER }}
           DEPLOY_TO: ${{ vars.DEPLOY_TO }}
           HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
@@ -102,4 +134,4 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
           (umask 077 && printf '%s\n' "$KEY" > ~/.ssh/id_ed25519)
-          python3 scripts/publish.py put "${{ needs.linux.outputs.version }}" build
+          python3 scripts/publish.py put "$VERSION" build

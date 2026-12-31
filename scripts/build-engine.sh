@@ -11,7 +11,7 @@ ENGINE=src-tauri/engine
 LOCKED=$(sha256sum requirements.lock | cut -d' ' -f1)
 if [ "$(cat $VENV/.locked 2>/dev/null)" != "$LOCKED" ]; then
   rm -rf $VENV && python3 -m venv $VENV
-  $VENV/bin/python -m pip install -q --require-hashes -r requirements.lock
+  ./scripts/install-locked.sh $VENV
   echo "$LOCKED" > $VENV/.locked
 fi
 
