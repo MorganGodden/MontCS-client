@@ -407,7 +407,8 @@ the canvas shows it, with its light and its peel.
 - **In the masthead** it hangs about 12px over the rule, into the stage's empty top padding, as if slapped on.
 - **Where it goes:** the masthead, the sign-in window, the prompt window and the setup window, at least 120px wide.
   Never in copy, and
-  never as decoration.
+  never as decoration. In the sign-in and prompt windows it is centred, and the title does not say MontCS again:
+  "Sign in.", not "Sign in to MontCS."
 - **Its name:** it is the window's `<h1>`, named "MontCS".
 
 **In the app** it is `ui/app/components/TheSignature.vue`: an SVG first, which a WebGL2 sticker replaces once the
@@ -420,7 +421,7 @@ The SVG, also the fallback without WebGL2 or with `prefers-reduced-motion`:
 - **Layers:** the same path stroked three times, with round joins: the paper edge (17.5 units), the black outline
   (8.3), then the gold (3.5). Strokes keep the weight the same at every size; a morphology filter does not, because
   it snaps to whole pixels.
-- **Size:** set by its `width` (160 in the masthead, 132 in the sign-in window, 120 in the prompt). It is never
+- **Size:** set by its `width` (160 in the masthead, 220 in the sign-in window, 200 in the prompt, 120 in the setup window). It is never
   scaled with CSS `transform`, which blurs the strokes.
 - **Gold:** a gradient lit by `feSpecularLighting` with an `fePointLight` that follows the pointer; the fingerprint is
   a set of fine rings, roughened and clipped to the letters, laid over in `overlay`.
@@ -678,4 +679,4 @@ engine's tests.
 | Seams 12px wide; progress bars and the popover without names | 24px seams; every progress bar, menu and set of choices has a name |
 
 Looks and Settings are slideovers, restyled with these tokens. The small prompt and sign-in windows
-take the signature, one serif sentence and one gold button; they grew to 460×264 and 480×470 to fit them.
+take the signature, one serif sentence and one gold button; they grew to 460×312 and 480×520 to fit them.

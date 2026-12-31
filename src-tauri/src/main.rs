@@ -180,8 +180,8 @@ fn open_sign_in(app: &AppHandle) {
         return;
     }
     let made = WebviewWindowBuilder::new(app, "sign-in", WebviewUrl::default())
-        .title("Sign in to MontCS")
-        .inner_size(480.0, 470.0)
+        .title("Sign in")
+        .inner_size(480.0, 520.0)
         .resizable(false)
         .maximizable(false)
         .center()
@@ -255,7 +255,7 @@ fn ask_to_record(app: &AppHandle) {
     }
     let made = WebviewWindowBuilder::new(app, "prompt", WebviewUrl::default())
         .title("MontCS")
-        .inner_size(460.0, 264.0)
+        .inner_size(460.0, 312.0)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)

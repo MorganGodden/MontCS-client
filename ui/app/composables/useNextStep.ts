@@ -27,7 +27,7 @@ export function useNextStep() {
     if (!s.licensed) {
       // the shell shows its sign-in window instead, so this is seen for a moment, or in a plain browser
       const why = problem.value.includes('license') && !problem.value.startsWith('Enter your license key') ? ` ${problem.value}` : ''
-      return { ...n, kind: 'signin', kicker: 'Not signed in', title: 'Sign in to MontCS.', detail: `Enter the license key you were given.${why}`,
+      return { ...n, kind: 'signin', kicker: 'Not signed in', title: 'Sign in.', detail: `Enter the license key you were given.${why}`,
         go: '__TAURI_INTERNALS__' in window ? { label: 'Sign in', run: () => invoke('sign_in') } : null }
     }
     // before there is a video, there is nothing to go on with meanwhile

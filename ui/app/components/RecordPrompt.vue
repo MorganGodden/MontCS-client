@@ -13,7 +13,7 @@ onUnmounted(() => removeEventListener('keydown', key))
   <main class="flex h-dvh flex-col justify-between gap-3 px-6 pt-5 pb-5">
     <div>
       <h1 class="sr-only">MontCS</h1>
-      <TheSignature :width="120" label="" aria-hidden="true" class="-ms-1" />
+      <TheSignature :width="200" label="" aria-hidden="true" class="mx-auto" />
       <h2 class="mt-1 font-serif text-[28px] leading-[1.1] text-highlighted">Make a video of your highlights?</h2>
       <p class="mt-1.5 text-sm leading-relaxed text-pretty text-muted">MontCS gets the matches you just played from Steam, picks your best clips and records them. CS2 opens by itself for that.</p>
     </div>

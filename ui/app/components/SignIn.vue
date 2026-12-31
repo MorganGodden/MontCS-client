@@ -32,8 +32,8 @@ async function activate() {
 <template>
   <main :class="alone ? 'flex h-dvh flex-col justify-center gap-5 px-7 py-6' : 'grid gap-4'">
     <div v-if="alone">
-      <h1><TheSignature :width="132" label="MontCS" class="-ms-1" /></h1>
-      <h2 class="mt-1.5 font-serif text-[32px] leading-[1.08] text-highlighted">Sign in to MontCS.</h2>
+      <h1><TheSignature :width="220" label="MontCS" class="mx-auto" /></h1>
+      <h2 class="mt-1.5 font-serif text-[32px] leading-[1.08] text-highlighted">Sign in.</h2>
       <p class="mt-1.5 text-sm leading-relaxed text-pretty text-muted">
         Enter the license key you were given. Videos are planned on the MontCS server, so this needs an internet connection.
       </p>
