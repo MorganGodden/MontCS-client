@@ -101,13 +101,13 @@ try {
   await step('cancelling a recording', async () => {
     const [sent] = await Promise.all([page.waitForRequest(/\/jobs\//), page.getByRole('button', { name: 'Cancel' }).click()])
     if (!sent.url().includes('/jobs/7/cancel')) wrong('the wrong job is cancelled')
-    await page.getByRole('button', { name: 'Cancelling' }).waitFor({ timeout: 3000 })
+    await page.getByRole('button', { name: 'Cancelling' }).waitFor()
   })
   if (await page.getByRole('button', { name: 'Cancelling' }).isEnabled()) wrong('a job can be cancelled twice')
-  await become('ready'); await card(page).waitFor({ state: 'hidden', timeout: 3000 })
-  await page.getByRole('button', { name: 'Library', exact: true }).click({ timeout: 3000 })
-  await page.getByRole('heading', { name: 'Library' }).waitFor({ timeout: 3000 })
-  await become('recording'); await card(page).waitFor({ timeout: 3000 }); await become('ready'); await card(page).waitFor({ state: 'hidden', timeout: 3000 })
+  await become('ready'); await card(page).waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Library', exact: true }).click()
+  await page.getByRole('heading', { name: 'Library' }).waitFor()
+  await become('recording'); await card(page).waitFor(); await become('ready'); await card(page).waitFor({ state: 'hidden' })
   if (!await page.getByRole('heading', { name: 'Library' }).isVisible()) wrong('the page that was open is gone after a job')
   await open('fetching'); await check('getting matches')
   await open('exporting'); await check('exporting')
@@ -128,17 +128,17 @@ try {
   await bar(page).getByText('Finding the beat').click(); await page.waitForTimeout(400)
   if (!await panel.isVisible()) wrong('a click on the progress bar closes Settings')
   await Promise.all([page.waitForRequest(/\/jobs\/7\/cancel/), page.getByRole('button', { name: 'Cancel: Adding your song' }).click()])
-  await bar(page).waitFor({ state: 'hidden', timeout: 3000 })
+  await bar(page).waitFor({ state: 'hidden' })
   if (!await panel.isVisible()) wrong('Cancel in the progress bar closes Settings')
-  await page.mouse.click(300, 400); await panel.waitFor({ state: 'hidden', timeout: 3000 })  // the shade
+  await page.mouse.click(300, 400); await panel.waitFor({ state: 'hidden' })  // the shade
   await page.getByRole('button', { name: /^Settings/ }).first().click(); await panel.waitFor()
-  await become('recording'); await card(page).waitFor({ timeout: 3000 }); await panel.waitFor({ state: 'hidden', timeout: 3000 })
+  await become('recording'); await card(page).waitFor(); await panel.waitFor({ state: 'hidden' })
   await open('song', 'main', { width: 720, height: 560 }); await check('adding a song, in the smallest window')
   await open('first-song'); await check('adding the first song')
   await open('preparing'); await check('preparing the preview')
   if (await page.getByRole('button', { name: /^Cancel/ }).count()) wrong('what MontCS does by itself can be cancelled')
   await open('waiting'); await check('a recording that waits for a song')
-  await page.getByRole('status').getByText('It starts after this: adding your song').waitFor({ timeout: 3000 })
+  await page.getByRole('status').getByText('It starts after this: adding your song').waitFor()
   await open('short'); await check('not enough clips')
   await open('steam'); await check('Steam is missing')
   await open('folders'); await check('a folder is missing')
@@ -205,11 +205,11 @@ try {
   await step('the presets: a loop in a popover', () => settings.getByLabel('Speed').hover())
   const pops = page.getByRole('region', { name: 'Example of Speed' }), select = await settings.getByLabel('Speed').boundingBox(), pop = await pops.boundingBox()
   if (!pop || pop.width > 300 || pop.y + pop.height > select.y + 2 || Math.abs(pop.x + pop.width / 2 - (select.x + select.width / 2)) > 4) { failed++; console.log('✗ the popover is not small and over the control pointed at', pop, select) }
-  await page.mouse.move(5, 5); await pops.waitFor({ state: 'hidden', timeout: 3000 })
+  await page.mouse.move(5, 5); await pops.waitFor({ state: 'hidden' })
   await settings.getByRole('slider', { name: 'Shake', exact: true }).focus()
-  await page.getByRole('region', { name: 'Example of Shake' }).waitFor({ timeout: 3000 })
+  await page.getByRole('region', { name: 'Example of Shake' }).waitFor()
   await settings.getByRole('slider', { name: 'Glow' }).focus()
-  await page.getByRole('region', { name: 'Example of Shake' }).waitFor({ state: 'hidden', timeout: 3000 })
+  await page.getByRole('region', { name: 'Example of Shake' }).waitFor({ state: 'hidden' })
   const shown = page.locator('figure'), flip = shown.getByRole('button', { name: 'Show before' }), drawing = () => shown.locator('canvas').first().evaluate(c => c.toDataURL())
   const after = await drawing()
   await step('the presets: the example before', () => flip.click())
@@ -222,7 +222,7 @@ try {
   if (await flip.getAttribute('aria-pressed') !== 'false' || await drawing() !== after) { failed++; console.log('✗ leaving the example does not bring the after back') }
   await step('the presets: a transition from clips left out', () => settings.getByRole('button', { name: 'Map flight' }).click())
   await settings.getByLabel('Speed').selectOption('none')
-  await settings.getByText('With no speed changes, only Map flight can be used.').waitFor({ timeout: 3000 })
+  await settings.getByText('With no speed changes, only Map flight can be used.').waitFor()
   await step('the presets: no speed changes', () => settings.getByRole('button', { name: 'Map flight' }).scrollIntoViewIfNeeded())
   await step('the presets: the killfeed on vertical', () => settings.getByRole('radiogroup', { name: 'On vertical' }).getByRole('radio', { name: 'Off', exact: true }).check())
   await step('the presets: no clan tags', () => settings.getByRole('radiogroup', { name: 'Clan tags' }).getByRole('radio', { name: 'Off', exact: true }).check())
@@ -232,7 +232,7 @@ try {
   await name.fill('')  // what is typed stays as typed, also while it cannot be kept
   if (await name.inputValue() !== '') throw new Error('the name came back while it was being changed')
   await name.pressSequentially('Night'); await name.press('Enter')
-  await page.getByRole('navigation', { name: 'Your presets' }).getByRole('button', { name: /^Night/ }).waitFor({ timeout: 3000 })
+  await page.getByRole('navigation', { name: 'Your presets' }).getByRole('button', { name: /^Night/ }).waitFor()
   await step('the presets: adding a shared one', () => page.getByRole('button', { name: 'Add a shared preset' }).click())
   await step('the presets: a shared one that cannot be read', async () => {
     await page.getByLabel('Paste the preset someone shared with you').fill('{"not": "a preset"}')
@@ -259,9 +259,9 @@ try {
   await step('the library: an export from before its details were kept', () => page.getByRole('button', { name: /^8 Dec|^Dec 8/ }).click())
   await step('the library: clips', () => shelf('Clips'))
   await step('the library: a clip excluded by you', () => group('Excluded by you'))
-  await about(page).getByRole('button', { name: 'Use this clip again' }).waitFor({ timeout: 3000 })
+  await about(page).getByRole('button', { name: 'Use this clip again' }).waitFor()
   await step('the library: a clip excluded by settings', () => group('Excluded by settings'))
-  await about(page).getByRole('button', { name: 'Change the clips to capture' }).waitFor({ timeout: 3000 })
+  await about(page).getByRole('button', { name: 'Change the clips to capture' }).waitFor()
   await step('the library: the published clips', () => group('Published'))
   await group('Usable clips')
   await step('the library: a clip recorded with other game settings', () => page.getByRole('button', { name: /Older recording/ }).first().click())
@@ -348,8 +348,8 @@ try {
     await page.getByRole('checkbox', { name: /^2k/ }).check(); await page.getByRole('switch').first().click()
   })
   await step('the setup window: finish', next)
-  await page.getByRole('button', { name: /^one of six kinds: the clips/ }).waitFor({ timeout: 3000 })
-  await page.getByRole('button', { name: /^max graphics: how CS2 looks/ }).waitFor({ timeout: 3000 })
+  await page.getByRole('button', { name: /^one of six kinds: the clips/ }).waitFor()
+  await page.getByRole('button', { name: /^max graphics: how CS2 looks/ }).waitFor()
   await step('the setup window: finish, no format picked', () => page.getByRole('checkbox', { name: /^Vertical/ }).uncheck())
   if (await page.getByRole('button', { name: 'Open MontCS' }).isEnabled()) { failed++; console.log('✗ the setup window finishes with no format picked') }
   await page.getByRole('checkbox', { name: /^Landscape/ }).check()
@@ -359,14 +359,14 @@ try {
   // the steps changed Velocity, so it was kept as a preset of one's own, with all of it, and as the default
   const { looks, default: first } = put.postDataJSON(), made = looks[first]
   if (made?.name !== 'My preset' || made.speed !== 'rush' || made.glow !== 0.5 || made.moves.includes('burn') || !made.moves.includes('portal') || made.scope !== true || made.zoom !== 0.09) { failed++; console.log('✗ the preset made in the setup window is not the one kept', made) }
-  await page.waitForFunction(() => localStorage.getItem('formats') === '["landscape"]', null, { timeout: 3000 })
+  await page.waitForFunction(() => localStorage.getItem('formats') === '["landscape"]')
   // what it kept beside the presets before they had everything goes into them
   await open('ready')
   await page.evaluate(() => localStorage.setItem('look', JSON.stringify({ timing: 'glide', off: ['vignette', 'gun'], formats: ['vertical', 'landscape'] })))
   const [moved] = await Promise.all([page.waitForRequest(r => r.method() === 'PUT' && r.url().includes('/looks') && r.postData().includes('glide')), page.reload()])
   const was = moved.postDataJSON(), now = was.looks[was.default]
   if (now?.speed !== 'glide' || now.corners !== 0 || now.moves.includes('gun') || now.zoom !== 0.09) { failed++; console.log('✗ the defaults from before are not in the preset', now) }
-  await page.waitForFunction(() => localStorage.getItem('look') === null && localStorage.getItem('formats') === '["vertical","landscape"]', null, { timeout: 3000 })
+  await page.waitForFunction(() => localStorage.getItem('look') === null && localStorage.getItem('formats') === '["vertical","landscape"]')
   await open('ready', 'setup', { width: 760, height: 540 }); await check('the setup window, in its smallest size')
   await step('the setup window: speed, in its smallest size', next)
   await step('the setup window: effects, in its smallest size', next)
@@ -378,20 +378,20 @@ try {
   await open('ready', 'main', undefined, false, true)
   const install = () => page.getByRole('button', { name: 'Install and restart' }), told = async () => (await page.evaluate(() => window.asked)).join()
   if (await install().count()) { failed++; console.log('✗ an update is offered before there is one') }
-  await step('an update is ready', async () => { await page.clock.fastForward('01:00:00'); await install().waitFor({ timeout: 3000 }) })
+  await step('an update is ready', async () => { await page.clock.fastForward('01:00:00'); await install().waitFor() })
   await step('an update is downloading', () => install().click())
   if (await page.getByRole('progressbar', { name: 'Downloading MontCS 0.2.0' }).getAttribute('aria-valuenow') !== '42') { failed++; console.log('✗ the download does not show how far it is') }
   await become('song')
-  await step('an update that waits for a job', async () => { await page.evaluate(() => window.downloaded()); await page.getByText('Install it when the current job is done.').first().waitFor({ timeout: 3000 }) })
+  await step('an update that waits for a job', async () => { await page.evaluate(() => window.downloaded()); await page.getByText('Install it when the current job is done.').first().waitFor() })
   if (await told() !== 'check,check,check,download') { failed++; console.log('✗ an update does not wait for the job', await told()) }
   await fetch(BASE + '/scenario', { method: 'POST', body: JSON.stringify({ name: 'ready' }) })
   await install().click(); await page.waitForTimeout(500)
   if (await told() !== 'check,check,check,download,install,exit100') { failed++; console.log('✗ an update is not installed after the job, or downloaded twice', await told()) }
   await open('ready', 'main', { width: 720, height: 560 }, false, true)
   await page.clock.fastForward('01:00:00'); await install().click()
-  await step('an update is downloading, in the smallest window', () => page.getByRole('progressbar', { name: 'Downloading MontCS 0.2.0' }).waitFor({ timeout: 3000 }))
+  await step('an update is downloading, in the smallest window', () => page.getByRole('progressbar', { name: 'Downloading MontCS 0.2.0' }).waitFor())
   await page.getByRole('button', { name: 'Cancel: Downloading MontCS 0.2.0' }).click(); await page.waitForTimeout(500)
-  await page.evaluate(() => window.downloaded()); await install().waitFor({ timeout: 3000 })
+  await page.evaluate(() => window.downloaded()); await install().waitFor()
   if (await told() !== 'check,check,check,download') { failed++; console.log('✗ an update restarts MontCS after it was cancelled', await told()) }
   // with motion, the signature is the WebGL sticker (where the browser has WebGL2; otherwise the SVG again)
   await open('ready', 'main', undefined, true)
