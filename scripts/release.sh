@@ -51,4 +51,5 @@ tool "$LDAI_RUNTIME_FILE" 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd87
 
 ./scripts/build-engine.sh
 npm --prefix ui exec -- tauri build --config "$CONFIG" -- --locked
-[ "$(find "$TOOLS" -type f | wc -l)" = 3 ] || { echo "Tauri fetched other tools than those above. Pin them here:" >&2; find "$TOOLS" -type f >&2; exit 1; }
+FOUND=$(find "$TOOLS" -type f ! -path "*/gstreamer-1.0/*")  # that folder's plugin is not fetched: it comes in Tauri's own package
+[ "$(echo "$FOUND" | wc -l)" = 3 ] || { printf 'Tauri fetched other tools than those above. Pin them here:\n%s\n' "$FOUND" >&2; exit 1; }
