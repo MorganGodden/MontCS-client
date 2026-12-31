@@ -1,13 +1,11 @@
-# The page's accessibility check (DESIGN.md, Checking a design): builds the page, serves it from a stand-in engine
+# The page's accessibility check (DESIGN.md, Checking a design), for pull requests and before every release: builds the page, serves it from a stand-in engine
 # (ui/a11y/engine.py, standard library only) and runs axe on every state ui/a11y/check.mjs visits. Any violation fails
 # the job; "needs review" results are listed for a person. Screenshots of every state are kept when it fails.
 name: ui
 on:
   pull_request:
     paths: ["ui/**", ".github/workflows/ui.yml"]
-  push:
-    branches: [main]
-    paths: ["ui/**", ".github/workflows/ui.yml"]
+  workflow_call:
   workflow_dispatch:
 
 permissions:

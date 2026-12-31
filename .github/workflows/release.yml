@@ -1,19 +1,28 @@
-# Builds the Linux installers (AppImage, deb) when a v* tag is pushed, or by hand from the Actions tab.
+# Every push to main is a release: checked, built, opened once, then put on the server, where the app's updater and the
+# website find it. Whatever fails, nothing reaches anyone. By hand on another branch it does all but the last part.
 # Ubuntu 22.04: both PyInstaller and Tauri bind to the build machine's glibc, so the oldest supported one runs everywhere.
-# The tests need an NVIDIA GPU (NVENC), which hosted runners lack: run them locally before tagging.
 name: release
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# one at a time, and of those that wait only the newest: it holds the others' changes too
+concurrency:
+  group: release-${{ github.ref }}
+
 jobs:
+  page:
+    uses: ./.github/workflows/ui.yml
+
   linux:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,27 +37,69 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - name: The next version number
+        id: version
+        run: echo "version=$(python3 scripts/publish.py next)" | tee -a "$GITHUB_OUTPUT"
+        env:
+          MONTCS_SERVER: ${{ vars.MONTCS_SERVER }}
       - name: System libraries for Tauri
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file
           # what the AppImage plays songs and clips with: see scripts/release.sh
           sudo apt-get install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl gstreamer1.0-pulseaudio gstreamer1.0-alsa
+          sudo apt-get install -y xvfb imagemagick  # scripts/try.sh
       - name: CS Demo Manager, ffmpeg and the page (pinned and hash-checked)
         run: ./setup.sh
+      - name: Tests (those that need a graphics card are skipped, so run them on a PC with one)
+        run: .venv/bin/python test_edit.py
       - name: Engine and installers
         run: ./scripts/release.sh
         env:
+          VERSION: ${{ steps.version.outputs.version }}
           # Repository variables and secrets: see "Releases" in the README.
           MONTCS_SERVER: ${{ vars.MONTCS_SERVER }}
           UPDATER_PUBKEY: ${{ vars.UPDATER_PUBKEY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Open it once
+        run: ./scripts/try.sh src-tauri/target/release/bundle/appimage/*.AppImage "$RUNNER_TEMP/window.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window
+          path: ${{ runner.temp }}/window.png
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: montcs-linux
           path: |
             src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/appimage/*.AppImage.sig
-            src-tauri/target/release/bundle/deb/*.deb
+          compression-level: 0  # an AppImage is compressed already
           retention-days: 14
+
+  publish:
+    needs: [page, linux]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the notes are the commits since the last release
+      - uses: actions/download-artifact@v4
+        with:
+          name: montcs-linux
+          path: build
+      - name: Put it on the server
+        env:
+          MONTCS_SERVER: ${{ vars.MONTCS_SERVER }}
+          DEPLOY_TO: ${{ vars.DEPLOY_TO }}
+          HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
+          KEY: ${{ secrets.DEPLOY_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          (umask 077 && printf '%s\n' "$KEY" > ~/.ssh/id_ed25519)
+          python3 scripts/publish.py put "${{ needs.linux.outputs.version }}" build

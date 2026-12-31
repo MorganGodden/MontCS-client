@@ -24,18 +24,25 @@ For development, run a server from its repo (see its README), make yourself a ke
 
 ### Releases
 
-`./scripts/release.sh` builds the installers (AppImage, deb) as they are released. It freezes the engine with PyInstaller from the hash-locked `requirements.lock` (made by `scripts/lock.py` from `requirements-build.txt`) into `src-tauri/engine/`, then runs `tauri build` with the server's address built in. It needs `MONTCS_SERVER`. Pushing a `v*` tag runs it on GitHub Actions (`.github/workflows/release.yml`), with these repository settings:
+Every push to `main` is a release (`.github/workflows/release.yml`): GitHub Actions checks the page, runs the tests, builds and signs the AppImage, opens it once (`scripts/try.sh`), and puts it on the server (`scripts/publish.py`). If any of that fails, nothing is released. Copies of MontCS offer the new version at their next start, or within an hour while they run, and the website's download button gives it too.
+
+- **The version number** is the newest one out plus one (0.2.4 after 0.2.3). For a bigger step, set `version` in `src-tauri/tauri.conf.json` higher (0.3.0).
+- **The notes** in the app's update message are the titles of the commits since the last release that changed the app.
+- **To take a release back,** revert its commit on `main`: the updater only goes to higher numbers, so that is a new release. The newest three stay on the server.
+- **To try a build without releasing it,** run the workflow by hand on another branch. The AppImage and a picture of its first window are kept with the run for 14 days.
+- **GitHub's machines have no NVIDIA card,** so the tests that encode are skipped there. Run `.venv/bin/python test_edit.py` here before merging.
+
+`./scripts/release.sh` builds the installers (AppImage, deb). It freezes the engine with PyInstaller from the hash-locked `requirements.lock` (made by `scripts/lock.py` from `requirements-build.txt`) into `src-tauri/engine/`, then runs `tauri build` with the server's address built in. It needs `MONTCS_SERVER`. On GitHub Actions these are repository settings:
 
 - Variables: `MONTCS_SERVER` (e.g. `https://api.example.com`), and `UPDATER_PUBKEY` for auto-updates.
 - Secrets: `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+- To put a release on the server: the secret `DEPLOY_KEY`, and the variables `DEPLOY_TO` and `DEPLOY_HOST_KEY`, made as the website's README says under Deploy. This key's line on the server is `command="rrsync -wo /home/USER/montcs-server/releases",restrict ssh-ed25519 AAAA... montcs-releases`.
 
 Make the updater key once, yourself, and keep the private half only in those secrets and a password manager: anyone with it can push updates to every copy. Without it, updates for copies already out can never be signed again.
 
 ```sh
 npm --prefix ui exec -- tauri signer generate -w ~/montcs-updater.key   # asks for a password; prints the public key
 ```
-
-To publish a release, put the AppImage and its `.sig` in the server's `releases/` folder and update its `latest.json` (see the server's README). Copies with the updater offer it at their next start, or within an hour while they run.
 
 ## Run
 

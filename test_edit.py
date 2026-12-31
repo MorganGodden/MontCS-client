@@ -1681,6 +1681,7 @@ def test_record_again():
             (tmp / f"{name}.json").write_text(json.dumps({"killfeed": False}))
 
         def record(_demo, _player, group, _progress, again=False):
+            time.sleep(.02)  # file times are coarser than the clock: what is written at once can seem older than its start
             for s in group:
                 asked.append((s["id"], s["cam"], again))
                 if s["id"] != "gone":  # CS2 cannot play this one any more
@@ -1723,8 +1724,60 @@ def test_record_again():
             csdm.record, csdm.cs2_running, csdm.GAME, app.PORT = recorder, running, was, port
 
 
+def test_releases():
+    """Every release gets the next number, and only then replaces the one before; the newest three stay on the server."""
+    import io
+    sys.path.insert(0, str(Path(__file__).parent / "scripts"))
+    import publish
+    assert [publish.following(*v) for v in (("0.1.0", "0.2.0"), ("0.2.0", "0.2.0"), ("0.2.9", "0.2.0"), ("0.9.4", "1.0.0"))] == ["0.2.0", "0.2.1", "0.2.10", "1.0.0"]
+    keep, before = (publish.ask, publish.subprocess, dict(os.environ)), {"version": "0.2.9", "previous": ["0.2.8", "0.2.7"]}
+    done, arrives = [], True
+
+    def ask(path, method="GET"):
+        if method == "HEAD":
+            answer = io.BytesIO()
+            answer.headers = {"Content-Length": "3" if arrives else "1"}
+            return answer
+        return io.StringIO(json.dumps(before if path.startswith("/downloads") else {"version": "0.2.10", "notes": ""}))
+
+    def run(command, **_):
+        done.append([Path(c).name for c in command if "MontCS_" in c or c.endswith("latest.json")])
+        return subprocess.CompletedProcess(command, 0, "One\nTwo\n", "")
+    with tempfile.TemporaryDirectory() as tmp:
+        for end in ("", ".sig"):
+            Path(tmp, f"MontCS_0.2.10_amd64.AppImage{end}").write_text("app")
+        publish.ask, publish.subprocess = ask, type("", (), {"run": staticmethod(run)})
+        os.environ.update(DEPLOY_TO="nobody@nowhere", GITHUB_SHA="abc")
+        try:
+            assert publish.notes("a", 759e6).startswith("One. Two. It is a download of 759 MB")
+            done.clear()
+            publish.put("0.2.10", tmp)
+            assert [d for d in done if d] == [["MontCS_0.2.10_amd64.AppImage", "MontCS_0.2.10_amd64.AppImage.sig"], ["latest.json"], ["MontCS_0.2.7_amd64.AppImage*"]]
+            for version, arrives in (("0.2.9", True), ("0.2.10", False)):  # out already; or cut short: latest.json stays as it was
+                done.clear()
+                try:
+                    publish.put(version, tmp)
+                    raise AssertionError(f"{version} was released")
+                except SystemExit:
+                    assert ["latest.json"] not in done
+        finally:
+            publish.ask, publish.subprocess = keep[:2]
+            os.environ.clear()
+            os.environ.update(keep[2])
+
+
+NVENC = ("test_killfeed", "test_hold", "test_preview_index", "test_render")  # they encode, which needs an NVIDIA card
+
 if __name__ == "__main__":
+    # what a PC that runs MontCS has, and GitHub's do not
+    (csdm.DATA / "preview").mkdir(parents=True, exist_ok=True)
+    if not (csdm.STEAM / "config/loginusers.vdf").exists():
+        csdm.steam_id = lambda: ME
+    card = not subprocess.run([csdm.FFMPEG, "-v", "quiet", "-f", "lavfi", "-i", "color=s=256x256:d=0.1", *edit.ENCODE, "-f", "null", "-"]).returncode
     for name, test in list(globals().items()):
         if name.startswith("test_"):
+            if name in NVENC and not card:
+                print("SKIPPED", name, "(no NVIDIA card)")
+                continue
             test()
             print("ok", name)
