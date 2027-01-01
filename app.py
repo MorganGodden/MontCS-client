@@ -442,7 +442,8 @@ def choose(body):
 def feed(clip, clans):
     """A clip's killfeed rows, with the players' clan tags or without, and where their pictures are (killfeed.prepare())."""
     out = PREVIEW / f"{clip['id']}{'-clans' if clans else ''}"
-    return killfeed.prepare(clip, csdm.steam_id(), out, csdm.clans(clip["demo"]) if clans else {}), str(out)
+    with feeds:
+        return killfeed.prepare(clip, csdm.steam_id(), out, csdm.clans(clip["demo"]) if clans else {}), str(out)
 
 
 def problem(body, best, usable, all_songs):
@@ -722,6 +723,7 @@ def video_details(name):
 
 
 thumbs = threading.Lock()  # one at a time: a page of them at once would take the whole machine
+feeds = threading.Lock()  # the page can ask for the same killfeed twice at once
 
 
 @app.get("/thumb/<kind>/<name>")
@@ -802,7 +804,7 @@ def add_demo():
         if new:
             demo.unlink(missing_ok=True)
             demo.with_suffix(".name").unlink(missing_ok=True)
-    return submit("demo", f"Adding {request.args.get('name', 'a demo')}", task, undo, demo.stem)
+    return job_view(submit("demo", f"Adding {request.args.get('name', 'a demo')}", task, undo, demo.stem))
 
 
 def fetch_matches(progress):
@@ -877,7 +879,7 @@ def add_music_file():
     if suffix not in AUDIO_TYPES:
         raise ValueError("Use an audio file: " + ", ".join(sorted(s[1:] for s in AUDIO_TYPES)))
     path = receive(MUSIC, suffix)
-    return add_song(f"Adding {request.args['name']}", path.stem, lambda progress: prepare_song(path, progress))
+    return job_view(add_song(f"Adding {request.args['name']}", path.stem, lambda progress: prepare_song(path, progress)))
 
 
 @app.delete("/music/<song>")
@@ -935,7 +937,7 @@ def download_music():
             raise ValueError(BROKEN_LINKS if got.stderr.strip() else "Only tracks under 20 minutes work")
         (MUSIC / f"{song}.name").write_text(got.stdout.strip().splitlines()[0])
         prepare_song(path, progress)
-    return add_song("Adding your song", song, task)
+    return job_view(add_song("Adding your song", song, task))
 
 
 # --- Making a video ------------------------------------------------------

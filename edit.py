@@ -550,7 +550,8 @@ def light(preset, vertical):
     w, h, near = (1080, 1920, 1080 / 608) if vertical else (W, H, 1)  # near: how much larger vertical shows the game
     soft = [name for name, on in (("[f1]", clarity), ("[f2]", shine)) if on]
     copies = ["[p]", "[s]", *(["[q]", "[r]"] if shine else [])]
-    graph = [f"split={len(copies)}{''.join(copies)}",
+    # a tone (colorbalance) hands over RGB, in which the blends below would take red and blue for colour planes: a green picture
+    graph = [f"scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,split={len(copies)}{''.join(copies)}",
              f"[s]scale={w // 4}:{h // 4}:flags=area{',split[g][f]' if glow and soft else '[g]' if glow else '[f]'}"]
     now = "[p]"
     if soft:
