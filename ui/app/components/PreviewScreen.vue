@@ -20,10 +20,13 @@ const zoneStyle = (z: Zone) => ({ top: pct(z.top), right: pct(z.right), bottom: 
 // it is taken to <body> for that, out of the page's size container, which would hold it in.
 const native = ref(false), filling = ref(false)
 const full = computed(() => native.value || filling.value)
+let asking = false  // asked twice (a double-click on the button, F held down), WebKitGTK refuses the second: that is not "not allowed"
 async function enter() {
-  if (document.fullscreenEnabled) {
-    try { return await frame.value!.requestFullscreen() } catch { /* not allowed here: fill the window instead */ }
-  }
+  if (full.value || asking) return
+  asking = true
+  try {
+    if (document.fullscreenEnabled) return await frame.value!.requestFullscreen()
+  } catch { /* not allowed here: fill the window instead */ } finally { asking = false }
   filling.value = true
   getCurrentWindow().setFullscreen(true).catch(() => {})
 }
@@ -101,7 +104,7 @@ onUnmounted(() => { document.removeEventListener('fullscreenchange', changed); r
           <UButton
             icon="i-lucide-maximize" color="neutral" variant="solid" size="sm" :aria-label="`Show the ${format} preview full screen`"
             class="absolute bg-black/55 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 hover:bg-black/75 focus-visible:opacity-100"
-            :class="vertical ? 'top-4 right-4' : 'top-2.5 right-2.5'" @click="enter"
+            :class="vertical ? 'top-4 right-4' : 'top-2.5 right-2.5'" @click="enter" @dblclick.stop
           />
         </UTooltip>
         <div

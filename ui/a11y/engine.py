@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(sys.argv[1])
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
 PLANS = json.loads((Path(__file__).parents[2] / "testdata/plans.json").read_text())
+EXAMPLES = Path(__file__).parents[2] / "examples"  # the real ones: they come with the app
 
 MAPS = ["de_dust2", "de_mirage", "de_inferno", "de_ancient", "de_nuke", "de_anubis"]
 WEAPONS = ["AK-47", "M4A1-S", "AWP", "Desert Eagle", "Galil AR", "USP-S"]
@@ -162,6 +163,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.answer(PICTURE, "image/svg+xml") if "c2" not in path else self.answer({"error": "not here"}, status=404)
         if path.startswith("/files/music/"):
             return self.answer(WAV, "audio/wav")
+        if path.startswith("/files/examples/") and (example := EXAMPLES / Path(path).name).is_file():
+            return self.answer(example.read_bytes(), self.guess_type(example.name))
         if path.startswith("/files/"):
             return self.answer({"error": "not here"}, status=404)
         if "." not in path.rsplit("/", 1)[-1]:  # the page is one file: every route is index.html

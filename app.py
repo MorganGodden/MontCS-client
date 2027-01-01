@@ -56,7 +56,7 @@ ORIGINS = {"tauri://localhost", "http://tauri.localhost", *([] if csdm.FROZEN el
 DATA = csdm.DATA
 DEMOS, MUSIC, OUT, PREVIEW = DATA / "demos", DATA / "music", DATA / "out", DATA / "preview"
 THUMBS = DATA / "thumbs"  # the library's pictures of recordings and finished videos, made when first asked for
-EXAMPLES = DATA / "examples"  # the setup window's example loops (ui/app/utils/examples.ts names them)
+EXAMPLES = Path(killfeed.__file__).parent / "examples"  # the setup window's example loops, which come with the app (ui/app/utils/examples.ts names them)
 LOOKS = DATA / "looks.json"  # the person's own presets and the default one (looks in here, see edit.LOOKS), with the rest of their library
 CAPTURE = DATA / "capture.json"  # which kinds of clips to record, as the setup window sets it
 NEVER = DATA / "never.json"  # the ids of clips the person never wants in a video
@@ -1026,7 +1026,7 @@ def more_clips(more, known):
 @app.post("/start")
 def start():
     """Everything up to the preview: get new matches, choose clips, record what is missing. With "more" also clips the
-    video does not need (more_clips), so a full video does not stop new ones from being recorded."""
+    video does not need (more_clips), so a full video does not stop new ones from being recorded, and nor does one that is too short."""
     body = request.get_json()
     more = body.get("more")
     if more not in (None, "new", "all"):
@@ -1049,13 +1049,14 @@ def start():
         done = 0
         while True:
             csdm.go_on()
-            best = choose(body)
-            clips = best["clips"] + more_clips(more, known)  # the video's own first
-            later = csdm.record_seconds(to_record(clips))
+            best, extra = choose(body), more_clips(more, known)
+            clips = best["clips"] + extra  # the video's own first
+            record = extra if best["problem"] else clips  # CS2 does not open for a video that cannot be made yet
+            later = csdm.record_seconds(to_record(record))
             prepare_previews(clips, progress, later)
             prepare_cameras(best["clips"], progress, later)
-            missing = to_record(clips)
-            if not missing or best["problem"] and not more:
+            missing = to_record(record)
+            if not missing:
                 break
             # One match at a time. A clip that fails stays in the video, which then says so.
             group = [c for c in missing if c["demo"] == missing[0]["demo"]]

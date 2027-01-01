@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // An example of a setting (DESIGN.md, The setup window): a short 16:9 loop of the sample clip, made by MontCS's own
 // renderer, so it shows what an export does (the live preview leaves out motion blur). The loops are
-// files in data/examples, named by utils/examples.ts; one that is not there shows a card that says so. It plays by
+// files in examples/, named by utils/examples.ts; one that is not there shows a card that says so. It plays by
 // itself, without sound, and with reduced motion it waits to be played. Its first
 // picture (.jpg) shows until it plays. A preset's picture is drawn on a still instead (PresetStill). Pages with many examples at once show images instead (ExampleLoop).
 const props = defineProps<{ name: string, label: string, sound?: boolean }>()

@@ -5,7 +5,7 @@
 //   node ui/a11y/check.mjs [shots/]   checks the page as built; with a folder, also saves a picture of each state
 // CHROMIUM_PATH: a Chromium to use in place of Playwright's own. FONTS_CSS: see open().
 import { spawn } from 'node:child_process'
-import { readFileSync, mkdirSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -54,6 +54,13 @@ function bridge({ label, base, update }) {
 }
 
 let failed = 0, page
+
+// every example the page can ask for comes with the app
+const { EXAMPLES } = await require('jiti').createJiti(import.meta.url, { alias: { '~': path.join(here, '../app') } }).import('../app/utils/examples.ts')
+const filesOf = name => name === 'still' ? ['still.jpg', 'still.json', 'still-plain.png', 'still-clans.png']
+  : name === 'pair-shots' ? ['pair-shots.webp', 'pair-shots.mp4'] : /^(pair|move)-/.test(name) ? [`${name}.webp`] : [`${name}.mp4`, `${name}.jpg`]
+for (const file of EXAMPLES.flatMap(filesOf)) if (!existsSync(path.join(here, '../../examples', file))) { failed++; console.log(`✗ an example is not there: ${file}`) }
+
 const results = []
 async function open(scenario, label = 'main', size = { width: 1360, height: 900 }, motion = false, update = false) {
   await fetch(BASE + '/scenario', { method: 'POST', body: JSON.stringify({ name: scenario }) })
@@ -61,6 +68,7 @@ async function open(scenario, label = 'main', size = { width: 1360, height: 900 
   const context = await browser.newContext({ viewport: size, reducedMotion: motion ? 'no-preference' : 'reduce' })
   page = await context.newPage()
   page.on('pageerror', e => console.log(`  page error (${scenario}): ${e.message}`))
+  page.on('response', r => { if (r.url().includes('/files/examples/') && !r.ok()) { failed++; console.log(`✗ an example is not there: ${r.url()}`) } })
   await page.addInitScript(bridge, { label, base: BASE, update })
   if (update) await page.clock.install()
   // FONTS_CSS: a stylesheet with the faces, where the build could not bundle them (a machine that cannot reach
@@ -146,6 +154,11 @@ try {
   await page.getByRole('button', { name: 'Change the folder for clips' }).scrollIntoViewIfNeeded()
   if (shots) await page.screenshot({ path: path.join(shots, 'folders.png') })
   await open('ready'); await check('ready')
+  // WebKitGTK refuses full screen asked for a second time on the way in; the preview then covered the whole window for good
+  await page.evaluate(() => { let asked = 0; window.was = Element.prototype.requestFullscreen; Element.prototype.requestFullscreen = async () => { if (asked++) throw new TypeError('refused') } })
+  await page.getByRole('button', { name: /preview full screen/ }).first().evaluate(b => { b.click(); b.click() }); await page.waitForTimeout(200)
+  if (await page.locator('body > .fixed.inset-0').count()) wrong('a double-click on the full-screen button covers the window')
+  await page.evaluate(() => { Element.prototype.requestFullscreen = window.was })
   // a change that takes a while to work in, and an export that takes a while to start
   const slow = (path, ms) => page.route(`**${path}*`, async (route) => { await new Promise(r => setTimeout(r, ms)); await route.continue().catch(() => {}) })
   const film = page.getByRole('button', { name: 'Export video' })
@@ -214,8 +227,7 @@ try {
   const after = await drawing()
   await step('the presets: the example before', () => flip.click())
   if (await flip.getAttribute('aria-pressed') !== 'true' || !(await shown.getByText('BEFORE').isVisible())) { failed++; console.log('✗ a click on the example does not show the before') }
-  // the stand-in engine has no examples; with real ones, the still is there to compare
-  if (await shown.locator('canvas').first().isVisible() && await drawing() === after) { failed++; console.log('✗ the example looks the same before') }
+  if (await drawing() === after) { failed++; console.log('✗ the example looks the same before') }
   await flip.click()
   if (await flip.getAttribute('aria-pressed') !== 'false') { failed++; console.log('✗ another click does not bring the after back') }
   await flip.click(); await page.mouse.move(5, 5)

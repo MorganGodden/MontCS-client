@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // An example on a page that shows many at once (DESIGN.md, The setup window), drawn from one still image with all its
-// pictures, data/examples/<name>.webp (sheet() in scripts/examples.py). Not a video: a player for each takes seconds to
+// pictures, examples/<name>.webp (sheet() in scripts/examples.py). Not a video: a player for each takes seconds to
 // start and 200 MB in WebKitGTK. Not an animated image: it plays those at the wrong speed. tags: what is written on it;
 // two make it a before above an after, or with `side` a before left of an after. still: stopped, all of a page's
 // together. dim: it is switched off. sound: there is a video of it too, played once over it when asked for.

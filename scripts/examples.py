@@ -5,12 +5,14 @@ The game- ones show CS2 itself with each game setting, so CS2 opens and records 
 of them with "game": about a minute each. Not while MontCS records.
 
 A transition that clip does not offer comes out of, or between, the next best clips that do; it says which. What none
-can show is left out and said: the page has a card for it."""
+can show is left out and said: the page has a card for it.
+They come with the app, so the killfeed in them has made-up names: the other players never agreed to be in it."""
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -22,6 +24,7 @@ import app  # noqa: E402
 import csdm  # noqa: E402
 import edit  # noqa: E402
 import game  # noqa: E402
+import killfeed  # noqa: E402
 import moves  # noqa: E402
 from montcs_server.planner import edit as planner  # noqa: E402
 
@@ -29,10 +32,41 @@ BEAT, START = 0.5, 2.0  # seconds: 120 BPM, as ui/app/utils/speed.ts draws it, a
 BEFORE, AFTER = 0.25, 1.2  # seconds rendered around a loop and cut off again: edit.render() fades a video in and out
 MUSIC = {"beats": [i * BEAT for i in range(240)]}
 
-CLIPS = sorted((c for c in app.library() if app.is_recorded(c) and c["offers"]), key=lambda c: -c["score"])
+# the best first, but after all others those with CS2's own killfeed in the picture: it has the real names
+CLIPS = sorted((c for c in app.library() if app.is_recorded(c) and c["offers"]), key=lambda c: (csdm.baked(c["clip"]), -c["score"]))
 CLIP = CLIPS[0]
 KILLS = [csdm.seconds(CLIP, t) for t in CLIP["kills"]]
 END, LENGTH = KILLS[-1] + BEAT, (CLIP["end"] - CLIP["start"]) / csdm.TICK
+
+
+FEEDS, drawing = tempfile.TemporaryDirectory(dir=app.DATA), threading.Lock()
+MATES, FOES = ("Marble", "Copper", "Willow", "Pepper"), ("Domino", "Cactus", "Pickle", "Waffle", "Turnip")
+
+
+def made_up(clip, clans):
+    """app.feed() with made-up names and clan tags in the places of the real ones."""
+    me, out = csdm.steam_id(), f"{FEEDS.name}/{clip['id']}{'-clans' if clans else ''}"
+    there = [(k, who) for k in clip["feed"] for who in ("killer", "victim", "assister") if k.get(f"{who}Name")]
+    sides = {k[f"{who}SteamId"]: k[f"{who}Side"] for k, who in there}
+    mine = {player: side == sides[me] for player, side in sides.items()}
+    left = {True: iter(MATES), False: iter(FOES)}
+    names = {player: "You" if player == me else next(left[mine[player]]) for player in sides}
+    kills = [{**k, **{f"{who}Name": names[k[f"{who}SteamId"]] for of, who in there if of is k}} for k in clip["feed"]]
+    tags = {player: "MONT" if mine[player] else "RIVAL" for player in csdm.clans(clip["demo"]) if player in mine} if clans else {}
+    with drawing:  # two loops of one clip can be made at once
+        return killfeed.prepare({**clip, "feed": kills}, me, out, tags), out
+
+
+app.feed = made_up
+
+
+def names_bottom(shot, at, vertical):
+    """edit.feed_bottom() for these loops: CS2's own killfeed is hidden all the time, and a little before and after."""
+    rows = sum(r["from"] - 0.3 <= at < r["to"] + 1 for r in shot["feed"]) if shot["baked"] else 0
+    return rows and edit.HIDE_TOP + 10 + killfeed.STEP * min(rows, edit.FEED_ROWS)
+
+
+edit.feed_bottom = names_bottom
 
 
 def alone(preset):
@@ -124,7 +158,8 @@ def ffmpeg(*args):
     subprocess.run([csdm.FFMPEG, "-v", "error", "-y", *map(str, args)], check=True)
 
 
-WRITE = [*edit.ENCODE, "-preset", "p6", "-cq", "23", "-movflags", "+faststart"]
+# WRITE: what an image is made from. SMALL: the loops themselves, which every download of MontCS has in it
+WRITE, SMALL = ([*edit.ENCODE, "-preset", "p6", "-cq", quality, "-movflags", "+faststart"] for quality in ("23", "30"))
 
 
 def sheet(source, name, height, length):
@@ -146,7 +181,7 @@ def make(name, preset, shown, kind, silence):
         except FileNotFoundError as error:
             return f"{name}: left out, {error}"
         loop = Path(tmp) / "loop.mp4"
-        ffmpeg("-ss", at, "-i", video, "-t", length, "-vf", "scale=-2:720:flags=lanczos", *WRITE, "-c:a", "aac", loop)
+        ffmpeg("-ss", at, "-i", video, "-t", length, "-vf", "scale=-2:720:flags=lanczos", *(WRITE if name.startswith("move-") else SMALL), "-c:a", "aac", loop)
         if name.startswith("move-"):
             sheet(loop, name, 216, float(length))
         else:
@@ -291,7 +326,7 @@ def film(names):
             print(f"game-{name}: left out, CS2 did not record it", flush=True)
             continue
         with tempfile.TemporaryDirectory(dir=app.DATA) as tmp:
-            ffmpeg("-i", made, "-an", "-vf", "fps=60,scale=-2:720:flags=lanczos", *WRITE, f"{tmp}/loop.mp4")
+            ffmpeg("-i", made, "-an", "-vf", "fps=60,scale=-2:720:flags=lanczos", *SMALL, f"{tmp}/loop.mp4")
             ffmpeg("-i", f"{tmp}/loop.mp4", "-frames:v", 1, "-q:v", 4, f"{tmp}/first.jpg")
             shutil.move(f"{tmp}/first.jpg", app.EXAMPLES / f"game-{name}.jpg")
             shutil.move(f"{tmp}/loop.mp4", app.EXAMPLES / f"game-{name}.mp4")

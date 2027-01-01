@@ -1349,6 +1349,15 @@ def test_more_clips():
             assert start(fetch=True, more="new") == (200, ["new"])
             assert start(more="all") == (200, ["gone", "spare"]) and start(more="all") == (200, ["gone"])  # tried again when asked again
             assert start(more="everything")[0] == 400
+            # too short a video is not recorded, however often matches are checked for; the clips of new ones are
+            there[0]["clip"].unlink()
+            there.pop()
+            app.choose = lambda body: {"clips": [{**there[0], "camera": None}], "problem": "You are 49 seconds of clips short."}
+            app.fetch_matches = lambda progress: "No new matches."
+            assert start(fetch=True) == start(fetch=True, more="new") == (200, [])
+            app.fetch_matches = fetch
+            (Path(tmp) / "new.mp4").unlink()
+            assert start(fetch=True, more="new") == (200, ["new"])
         finally:
             for n, was in keep.items():
                 setattr(app, n, was)
