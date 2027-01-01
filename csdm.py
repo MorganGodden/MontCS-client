@@ -557,6 +557,8 @@ def record(demo, player, shots, progress=lambda text, **_: None, again=False):
     todo = [s for s in shots if again or not clip_path(demo, player, s).exists()]
     if not todo:
         return
+    import encoder  # here, not at the top: it imports this module
+    encoder.found()  # says so now when this PC cannot encode, not after CS2 has played everything
     budget = min(80, shutil.disk_usage(game_dir()).free / 1e9 / GB_PER_SECOND - 10)
     longest = max(s["end"] - s["start"] for s in todo) / TICK
     if budget < longest:
@@ -622,6 +624,7 @@ def end_recording():
 def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), settings=game.DEFAULT, at=lambda number: None):
     """tracks: {id(shot): csdm actions}, a free camera's moves and what the game settings need. settings: the same ones.
     at: told the number of each shot when CS2 begins it."""
+    import encoder
     global recording
     planned = {n: tracks[id(s)] for n, s in enumerate(shots, 1) if tracks.get(id(s))}
     if not restore_settings():  # also refuses here: csdm force-closes a running game
@@ -638,10 +641,9 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
         "ffmpegSettings": {
             "audioBitrate": 256, "constantRateFactor": 14, "customLocationEnabled": True,
             "customExecutableLocation": shutil.which(FFMPEG), "videoContainer": "mp4",
-            "videoCodec": "h264_nvenc", "audioCodec": "aac", "inputParameters": "",
-            "outputParameters": "-preset p4 -tune hq -rc vbr -cq 17 -b:v 0 "
-                                f'-vf "{game.filters(antialiased(settings))}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" '
-                                "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv"},
+            "videoCodec": encoder.found()[0], "audioCodec": "aac", "inputParameters": "",
+            "outputParameters": " ".join([*encoder.settings(17, 4), *encoder.COLOR, "-vf",
+                                          f'"{game.filters(antialiased(settings))}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p{encoder.upload()}"'])},
         # csdm strips # and // from this file, so no player names or original file names in here.
         "sequences": [{
             "number": n, "startTick": start,

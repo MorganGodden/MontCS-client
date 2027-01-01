@@ -217,7 +217,7 @@ def steady(path, fps=FPS, tick_rate=64, out_fps=120, size=None):
     frame after each tick's camera move fixes it (measured: as even as first person)."""
     import subprocess
 
-    import edit  # here, not at the top: csdm.py inject imports this module before CS2 starts
+    import encoder  # here, not at the top: csdm.py inject imports this module before CS2 starts
     from csdm import FFMPEG
     small = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-vf", "scale=240:136,format=gray",
                             "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
@@ -234,9 +234,7 @@ def steady(path, fps=FPS, tick_rate=64, out_fps=120, size=None):
                               stdout=subprocess.PIPE)
     writer = subprocess.Popen([FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}",
                                "-r", str(tick_rate), "-i", "-", "-i", str(path), "-map", "0:v", "-map", "1:a?", "-r", str(out_fps),
-                               *edit.ENCODE, "-preset", "p4", "-cq", "17", "-c:a", "copy",
-                               "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-                               "-color_range", "tv", str(out)], stdin=subprocess.PIPE)
+                               "-vf", f"null{encoder.upload()}", *encoder.args(17, 4), "-c:a", "copy", str(out)], stdin=subprocess.PIPE)
     n = 0
     while len(frame := reader.stdout.read(size)) == size:
         if n in keep:
@@ -253,11 +251,11 @@ def slow_down(path, film, out_fps=120):
     """Play every frame of a fly() recording at the normal rate, from when the camera is well on its way: under half a second becomes 4."""
     import subprocess
 
-    import edit  # here, not at the top: csdm.py inject imports this module before CS2 starts
+    import encoder  # here, not at the top: csdm.py inject imports this module before CS2 starts
     from csdm import FFMPEG
     first, out = FLY_CUT * fly_fps(film) // 64, path.with_suffix(".slow.mp4")
-    subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(path), "-vf", f"trim=start_frame={first}:end_frame={first + FLY_FRAMES},settb=1/{out_fps},setpts=N", "-r", str(out_fps), *edit.ENCODE,
-                    "-preset", "p4", "-cq", "17", "-c:a", "copy", str(out)], check=True)
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(path), "-vf", f"trim=start_frame={first}:end_frame={first + FLY_FRAMES},settb=1/{out_fps},setpts=N{encoder.upload()}", "-r", str(out_fps), *encoder.args(17, 4),
+                    "-c:a", "copy", str(out)], check=True)
     out.replace(path)
 
 
@@ -265,12 +263,12 @@ def join(first_person, camera, at, out, fps=120):
     """First person until `at` seconds, the free camera from there on. Both recordings cover the same ticks."""
     import subprocess
 
-    import edit  # here, not at the top: csdm.py inject imports this module before CS2 starts
+    import encoder  # here, not at the top: csdm.py inject imports this module before CS2 starts
     from csdm import FFMPEG
     at = round(at * fps) / fps  # on a frame, so neither side loses or repeats one
     part = out.with_suffix(".part.mp4")
     subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(first_person), "-i", str(camera), "-filter_complex",
                     f"[0:v]trim=end={at},setpts=PTS-STARTPTS[a];[1:v]trim=start={at},setpts=PTS-STARTPTS[b];"
-                    "[a][b]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "0:a?", *edit.ENCODE, "-preset", "p4",
-                    "-cq", "17", "-c:a", "copy", str(part)], check=True)
+                    f"[a][b]concat=n=2:v=1:a=0{encoder.upload()}[v]", "-map", "[v]", "-map", "0:a?", *encoder.args(17, 4),
+                    "-c:a", "copy", str(part)], check=True)
     part.replace(out)

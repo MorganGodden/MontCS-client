@@ -18,6 +18,7 @@ import numpy as np
 
 import csdm
 import edit
+import encoder
 import moves
 
 ME, MATE, FOE = "1", "2", "3"
@@ -489,7 +490,7 @@ def test_hold():
     """A clip held on its last kill plays on until the kill is shown, and then stands still."""
     with tempfile.TemporaryDirectory() as tmp:
         shot = {"clip": Path(tmp) / "c.mp4", "times": [0, 1, 1.5], "source": [0.5, 1.5, 1.75], "length": 3}
-        subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=1920x1080:120:d=3", *edit.ENCODE, str(shot["clip"])], check=True)
+        subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=1920x1080:120:d=3", "-vf", f"null{encoder.upload()}", *encoder.args(23, 4), str(shot["clip"])], check=True)
         preset = edit.preset_without("velocity")
         shown = shot["source"][-2] + moves.SHOWN
         still = next(k for k in range(60, 90) if edit.remap(shot, preset, np.array([k / 60]))[0] >= shown) - 60
@@ -521,6 +522,68 @@ def test_ffmpeg_is_lgpl():
     """The app ships an LGPL ffmpeg, so nothing may need a GPL-only part. ./setup.sh downloads it."""
     version = subprocess.run([csdm.FFMPEG, "-version"], capture_output=True, text=True, check=True).stdout
     assert "--enable-gpl" not in version, f"{csdm.FFMPEG} is a GPL build: run ./setup.sh"
+
+
+def test_encoder():
+    """The first encoder that works is used. With none, it is said why, and looked for again the next time."""
+    keep, works = encoder._works, set()
+    encoder.found.cache_clear()
+    try:
+        encoder._works = lambda name, reach: name in works
+        try:
+            encoder.found()
+            raise AssertionError("found an encoder where there is none")
+        except csdm.Blocked as error:
+            assert "NVIDIA" in str(error) and "AMD" in str(error)
+        works.update(name for name, _ in encoder.candidates())
+        assert encoder.found()[0] == "h264_nvenc" and not encoder.upload()
+    finally:
+        encoder._works = keep
+        encoder.found.cache_clear()
+    for name in ("h264_nvenc", "h264_amf", "h264_vaapi"):  # every make has settings for both, and they follow what is asked
+        assert encoder.constant(name, 17, 4) != encoder.constant(name, 23, 4) and "4000000" in encoder.average(name, 4e6)
+    assert [encoder.constant("h264_vaapi", q, 4)[-1] for q in (14, 17, 23, 28)] == ["17", "19", "23", "28"]
+
+
+def test_upload():
+    """Some cards have to be sent the pictures first (AMD's on Linux), so every filter graph has to end with that.
+    Vulkan, which NVIDIA's have too, plays such a card here."""
+    import guncam
+    reach = ("-init_hw_device", "vulkan=v", "-filter_hw_device", "v")
+    source = lambda size, fps, seconds: ["-f", "lavfi", "-i", f"testsrc2={size}:{fps}:d={seconds}", "-f", "lavfi", "-i", f"sine=880:d={seconds}"]
+    ffmpeg = lambda *args: subprocess.run([csdm.FFMPEG, "-v", "error", "-y", *args], check=True)
+    names = ("found", "constant", "average", "_upload")
+    keep = {name: getattr(encoder, name) for name in names}
+    try:
+        encoder.found, encoder._upload = lambda: ("h264_vulkan", reach), lambda name: ",format=nv12,hwupload"
+        encoder.constant = lambda name, quality, preset: ["-qp", str(quality)]
+        encoder.average = lambda name, bitrate: ["-rc_mode", "vbr", "-b:v", f"{bitrate:.0f}", "-maxrate", f"{bitrate * 1.5:.0f}"]
+        if subprocess.run([csdm.FFMPEG, "-v", "quiet", *source("1280x720", 60, 0.1), "-vf", "null" + encoder.upload(), *encoder.args(23, 4), "-f", "null", "-"]).returncode:
+            return print("SKIPPED the Vulkan part of test_upload (this card's driver cannot)")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            info = lambda path: next(s for s in json.loads(subprocess.run([csdm.FFPROBE, "-v", "error", "-show_entries", "stream=codec_name,width,height,avg_frame_rate,color_space,nb_frames",
+                                     "-of", "json", str(path)], capture_output=True, check=True).stdout)["streams"] if s["codec_name"] == "h264")
+            clip, cam, fly = tmp / "clip.mp4", tmp / "cam.mp4", tmp / "fly.mp4"
+            film = {"start": 0, "end": 45}
+            for path, size, fps, seconds in ((clip, "1920x1080", 120, 3.2), (cam, "1920x1080", guncam.FPS, 1), (fly, "320x180", guncam.fly_fps(film), 0.75)):
+                ffmpeg(*source(size, fps, seconds), "-vf", "null" + encoder.upload(), *encoder.args(17, 4), "-c:a", "aac", str(path))
+            edit.make_preview(clip, tmp / "small")
+            assert info(tmp / "small.mp4")["width"] == 960 and edit.preview_index(tmp / "small.mp4")["frames"][10][2]
+            guncam.steady(cam)
+            assert info(cam)["avg_frame_rate"] == "120/1" and info(cam)["color_space"] == "bt709"
+            guncam.slow_down(fly, film)
+            assert int(info(fly)["nb_frames"]) == guncam.FLY_FRAMES
+            guncam.join(clip, cam, 0.5, tmp / "joined.mp4")
+            assert info(tmp / "joined.mp4")["height"] == 1080
+            small = edit.shrink(clip, 2, tmp)
+            assert small.stat().st_size <= 2e6 and info(small)["codec_name"] == "h264"
+            shot = {"clip": clip, "times": [0, 0.5, 0.8], "source": [0.1, 0.6, 0.9], "length": 1}
+            edit.render_shot(shot, edit.preset_without("velocity"), 0, 30, tmp / "part.mp4", True)
+            assert (info(tmp / "part.mp4")["width"], info(tmp / "part.mp4")["nb_frames"]) == (1080, "30")
+    finally:
+        for name in names:
+            setattr(encoder, name, keep[name])
 
 
 def test_grade():
@@ -599,8 +662,8 @@ def test_preview_index():
     """The page decodes preview files itself (WebCodecs): every frame must be found, in order, with its keyframes."""
     with tempfile.TemporaryDirectory() as tmp:
         clip = Path(tmp) / "p.mp4"
-        subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=960x540:60:d=1", *edit.ENCODE, "-preset", "p4",
-                        "-cq", "28", "-g", "10", "-bf", "0", "-movflags", "+faststart", str(clip)], check=True)  # as make_preview
+        subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=960x540:60:d=1", "-vf", f"null{encoder.upload()}", *encoder.args(28, 4),
+                        "-g", "10", "-bf", "0", "-movflags", "+faststart", str(clip)], check=True)  # as make_preview
         index = edit.preview_index(clip)
         frames, data = index["frames"], clip.read_bytes()
         assert index["codec"].startswith("avc1.") and index["fps"] == 60 and len(index["description"]) > 8
@@ -619,7 +682,7 @@ def test_render():
         for shot, c in zip(line["shots"], clips):
             shot["clip"] = tmp / f"{c['id']}.mp4"
             subprocess.run([csdm.FFMPEG, "-v", "error", "-f", "lavfi", "-i", f"testsrc2=1920x1080:120:d={shot['length'] + 1}",
-                            "-f", "lavfi", "-i", "sine=880", "-shortest", *edit.ENCODE, "-c:a", "aac", str(shot["clip"])],
+                            "-f", "lavfi", "-i", "sine=880", "-shortest", "-vf", f"null{encoder.upload()}", *encoder.args(23, 4), "-c:a", "aac", str(shot["clip"])],
                            check=True)
         # with the montage before it, black from its last kill on, and an outro without a kill after it
         first, last = line["shots"][0], line["shots"][-1]
@@ -1369,6 +1432,7 @@ def test_unprepared():
             (Path(tmp) / name).touch()
         assert not app.unprepared([whole, switch])  # joining needs the first-person recording too
         whole["clip"].touch()
+        os.utime(whole["clip"], (1000, 1000))  # before it was joined, whatever the clock's steps are
         assert app.unprepared([whole, switch]) == [whole]
         (Path(tmp) / "preview/x-face.mp4").touch()
         later = (Path(tmp) / "preview/x-face.mp4").stat().st_mtime + 10
@@ -1766,18 +1830,21 @@ def test_releases():
             os.environ.update(keep[2])
 
 
-NVENC = ("test_killfeed", "test_hold", "test_preview_index", "test_render")  # they encode, which needs an NVIDIA card
+ENCODE = ("test_killfeed", "test_hold", "test_preview_index", "test_render", "test_upload")  # they need a graphics card that encodes
 
 if __name__ == "__main__":
     # what a PC that runs MontCS has, and GitHub's do not
     (csdm.DATA / "preview").mkdir(parents=True, exist_ok=True)
     if not (csdm.STEAM / "config/loginusers.vdf").exists():
         csdm.steam_id = lambda: ME
-    card = not subprocess.run([csdm.FFMPEG, "-v", "quiet", "-f", "lavfi", "-i", "color=s=256x256:d=0.1", *edit.ENCODE, "-f", "null", "-"]).returncode
+    try:
+        card = encoder.found()
+    except csdm.Blocked:
+        card = None
     for name, test in list(globals().items()):
         if name.startswith("test_"):
-            if name in NVENC and not card:
-                print("SKIPPED", name, "(no NVIDIA card)")
+            if name in ENCODE and not card:
+                print("SKIPPED", name, "(no graphics card that encodes)")
                 continue
             test()
             print("ok", name)

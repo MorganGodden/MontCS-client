@@ -1,5 +1,5 @@
 """Makes the example loops the setup window and the look editor play (ui/app/utils/examples.ts) from one clip: the best
-recorded one in the library. Needs the server's repo beside this one, for its planner, and an NVIDIA card.
+recorded one in the library. Needs the server's repo beside this one, for its planner, and a graphics card MontCS can encode with (encoder.py).
 Run: .venv/bin/python scripts/examples.py [name ...]   (no names: all but the game- ones)
 The game- ones show CS2 itself with each game setting, so CS2 opens and records a moment for each one named, or for all
 of them with "game": about a minute each. Not while MontCS records.
@@ -21,6 +21,7 @@ sys.path[:0] = [str(ROOT), str(ROOT.parent / "server")]
 import app  # noqa: E402
 import csdm  # noqa: E402
 import edit  # noqa: E402
+import encoder  # noqa: E402
 import game  # noqa: E402
 import moves  # noqa: E402
 from montcs_server.planner import edit as planner  # noqa: E402
@@ -124,7 +125,7 @@ def ffmpeg(*args):
     subprocess.run([csdm.FFMPEG, "-v", "error", "-y", *map(str, args)], check=True)
 
 
-WRITE = [*edit.ENCODE, "-preset", "p6", "-cq", "23", "-movflags", "+faststart"]
+WRITE = [*encoder.args(23, 6), "-movflags", "+faststart"]
 
 
 def sheet(source, name, height, length):
@@ -146,7 +147,7 @@ def make(name, preset, shown, kind, silence):
         except FileNotFoundError as error:
             return f"{name}: left out, {error}"
         loop = Path(tmp) / "loop.mp4"
-        ffmpeg("-ss", at, "-i", video, "-t", length, "-vf", "scale=-2:720:flags=lanczos", *WRITE, "-c:a", "aac", loop)
+        ffmpeg("-ss", at, "-i", video, "-t", length, "-vf", f"scale=-2:720:flags=lanczos{encoder.upload()}", *WRITE, "-c:a", "aac", loop)
         if name.startswith("move-"):
             sheet(loop, name, 216, float(length))
         else:
@@ -291,7 +292,7 @@ def film(names):
             print(f"game-{name}: left out, CS2 did not record it", flush=True)
             continue
         with tempfile.TemporaryDirectory(dir=app.DATA) as tmp:
-            ffmpeg("-i", made, "-an", "-vf", "fps=60,scale=-2:720:flags=lanczos", *WRITE, f"{tmp}/loop.mp4")
+            ffmpeg("-i", made, "-an", "-vf", f"fps=60,scale=-2:720:flags=lanczos{encoder.upload()}", *WRITE, f"{tmp}/loop.mp4")
             ffmpeg("-i", f"{tmp}/loop.mp4", "-frames:v", 1, "-q:v", 4, f"{tmp}/first.jpg")
             shutil.move(f"{tmp}/first.jpg", app.EXAMPLES / f"game-{name}.jpg")
             shutil.move(f"{tmp}/loop.mp4", app.EXAMPLES / f"game-{name}.mp4")

@@ -4,7 +4,7 @@ Turns your CS2 matches into vertical videos of at least a minute (or the length 
 
 ## Set up (Linux, native CS2)
 
-Needs Steam with CS2 installed, Node 20+, Python 3.14, Rust, WebKitGTK 4.1 (`webkit2gtk-4.1`), `libayatana-appindicator3` (the tray icon; to build, its `-dev` package) and an NVIDIA GPU with driver 610 or newer (videos are encoded with NVENC). `gamescope` is optional: with it, CS2 records off screen.
+Needs Steam with CS2 installed, Node 20+, Python 3.14, Rust, WebKitGTK 4.1 (`webkit2gtk-4.1`), `libayatana-appindicator3` (the tray icon; to build, its `-dev` package) and a graphics card that encodes H.264 (`encoder.py`): NVIDIA with driver 610 or newer, or AMD (on Fedora with `mesa-va-drivers-freeworld` from RPM Fusion). `gamescope` is optional: with it, CS2 records off screen.
 
 ```sh
 git clone https://github.com/MorganGodden/MontCS-client && cd MontCS-client
@@ -30,7 +30,7 @@ Every push to `main` is a release (`.github/workflows/release.yml`): GitHub Acti
 - **The notes** in the app's update message are the titles of the commits since the last release that changed the app.
 - **To take a release back,** revert its commit on `main`: the updater only goes to higher numbers, so that is a new release. The newest three stay on the server.
 - **To try a build without releasing it,** run the workflow by hand on another branch. The AppImage and a picture of its first window are kept with the run for 14 days.
-- **GitHub's machines have no NVIDIA card,** so the tests that encode are skipped there. Run `.venv/bin/python test_edit.py` here before merging.
+- **GitHub's machines have no graphics card,** so the tests that encode are skipped there. Run `.venv/bin/python test_edit.py` here before merging.
 
 `./scripts/release.sh` builds the installers (AppImage, deb). It freezes the engine with PyInstaller from the hash-locked `requirements.lock` (made by `scripts/lock.py` from `requirements-build.txt`) into `src-tauri/engine/`, then runs `tauri build` with the server's address built in. It needs `MONTCS_SERVER`. On GitHub Actions these are settings:
 

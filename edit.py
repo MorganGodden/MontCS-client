@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 import csdm
+import encoder
 import killfeed
 import moves
 
@@ -356,12 +357,6 @@ def curve(shot, preset):
 
 # --- Rendering -----------------------------------------------------------
 
-# NVENC: about twice as fast as x264 veryfast at the same quality, files ~30% bigger. Needs NVIDIA driver 610+.
-COLOR = ["-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-         "-color_range", "tv"]
-ENCODE = ["-c:v", "h264_nvenc", "-tune", "hq", "-rc", "vbr", "-b:v", "0", *COLOR]
-
-
 def hits(source, headshots):
     """Whether each kill of a shot is a headshot. source: the shot's, headshots: of its clip, both in seconds."""
     kills = source[1:-1]  # one too close to the kill before it has no place of its own, and counts for that one
@@ -661,8 +656,8 @@ def render_shot(shot, preset, first, last, out, vertical, before=None, drew=lamb
             art = cv2.imread(art, cv2.IMREAD_GRAYSCALE)
     writer = subprocess.Popen([csdm.FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", *color,
                                "-s", f"{W}x{H + 2 * height}", "-r", str(OUT_FPS), "-i", "-", "-vf",
-                               picture(preset, vertical, height and (f"'if(lt(n,{swap}),{old_top},{top})'" if before else top, height)),
-                               *ENCODE, "-preset", "p1", "-cq", "14", str(out)], stdin=subprocess.PIPE)
+                               picture(preset, vertical, height and (f"'if(lt(n,{swap}),{old_top},{top})'" if before else top, height)) + encoder.upload(),
+                               *encoder.args(14, 1), str(out)], stdin=subprocess.PIPE)
     previous = None
 
     def moment(shot, k, stop=None):
@@ -832,13 +827,13 @@ def render(timeline, music_path, preset, formats, work, out, progress=lambda tex
             stream = f"x{i}"
         # an outro goes to black slowly
         leave = 2 if shots[-1].get("part") else 0.8
-        graph += [f"[{stream}]{opening},fade=out:st={seconds - leave:.3f}:d={leave},format=yuv420p[v]",
+        graph += [f"[{stream}]{opening},fade=out:st={seconds - leave:.3f}:d={leave},format=yuv420p{encoder.upload()}[v]",
                   f"[{len(parts)}:a]afade=out:st={seconds - FADE_OUT:.3f}:d={FADE_OUT},"
                   f"alimiter=limit=0.95:level=false:latency=true[a]"]
         inputs = [a for p in parts for a in ("-i", str(p))]
         videos.append(out.with_name(f"{out.name}-{kind}.mp4"))
         run_ffmpeg([*inputs, "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", str(sound), "-filter_complex",
-                    ";".join(graph), "-map", "[v]", "-map", "[a]", *ENCODE, "-preset", "p5", "-cq", "23",
+                    ";".join(graph), "-map", "[v]", "-map", "[a]", *encoder.args(23, 5),
                     "-c:a", "aac", "-b:a", "256k", "-t", f"{seconds:.4f}", "-movflags", "+faststart", str(videos[-1])],
                    seconds, lambda part: report("Writing the video", DRAWING + (1 - DRAWING) * part, part * len(shots)))
         for p in parts:
@@ -866,8 +861,8 @@ def make_preview(clip, out):
     """Small copies of a recorded clip for the browser: video, sound and a thumbnail."""
     small = Path(f"{out}.part.mp4")
     # a keyframe every 10 frames, so the browser can jump around quickly
-    if subprocess.run([csdm.FFMPEG, "-v", "error", "-y", "-i", str(clip), "-an", "-vf", "fps=60,scale=960:-2", *ENCODE, "-preset", "p4",
-                       "-cq", "28", "-g", "10", "-bf", "0", "-movflags", "+faststart", str(small)]).returncode:
+    if subprocess.run([csdm.FFMPEG, "-v", "error", "-y", "-i", str(clip), "-an", "-vf", f"fps=60,scale=960:-2{encoder.upload()}", *encoder.args(28, 4),
+                       "-g", "10", "-bf", "0", "-movflags", "+faststart", str(small)]).returncode:
         raise RuntimeError("Could not prepare the preview of a clip")
     subprocess.run([csdm.FFMPEG, "-v", "error", "-y", "-i", str(clip), "-vn", "-c:a", "copy", f"{out}.m4a"], check=True)
     subprocess.run([csdm.FFMPEG, "-v", "error", "-y", "-ss", "3", "-i", str(clip), "-frames:v", "1", "-vf",
@@ -919,11 +914,8 @@ def shrink(source, megabytes, work, progress=lambda text, **_: None):
     out = work / "small.mp4"
     scale = f"fps={fps},scale='if(gt(iw,ih),-2,{short_side})':'if(gt(iw,ih),{short_side},-2)':flags=lanczos"
     for attempt in range(3):
-        # NVENC looks at each frame twice (multipass) to keep to the average bitrate; this loop catches an overshoot.
-        # Not libx264 two-pass: x264 is GPL-only, and the app ships an LGPL ffmpeg.
-        run_ffmpeg(["-i", str(source), "-vf", scale, "-c:v", "h264_nvenc", "-tune", "hq", "-preset", "p6", "-rc", "vbr",
-                    "-multipass", "fullres", "-b:v", f"{video:.0f}", "-maxrate", f"{video * 1.5:.0f}",
-                    "-bufsize", f"{video * 2:.0f}", *COLOR, "-c:a", "aac", "-b:a", f"{audio:.0f}",
+        # the encoder keeps to this average bitrate only roughly; the loop catches an overshoot
+        run_ffmpeg(["-i", str(source), "-vf", scale + encoder.upload(), *encoder.sized(video), "-c:a", "aac", "-b:a", f"{audio:.0f}",
                     "-movflags", "+faststart", str(out)], seconds, lambda part: progress("Making it smaller", fraction=part, expect=seconds / 4))
         size = out.stat().st_size / 1e6
         if size <= megabytes:
