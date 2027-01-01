@@ -1613,6 +1613,69 @@ def test_cancelled_song():
             app.MUSIC = keep
 
 
+def test_adding_answers():
+    """The page gets an answer it can read for everything it can add: a song, a link and a demo."""
+    import app
+    keep = {n: getattr(app, n) for n in ("MUSIC", "DEMOS", "LINKS", "PORT")}
+    with tempfile.TemporaryDirectory() as tmp:
+        app.MUSIC = app.DEMOS = Path(tmp)
+        app.LINKS, app.PORT, client = True, 5999, app.app.test_client()
+        try:
+            for ask, path, body in ((client.put, "/music", {"data": b"song"}), (client.put, "/demos", {"data": b"PBDEMS2\0"}),
+                                    (client.post, "/music/download", {"json": {"url": "https://example.com/song"}})):
+                got = ask(f"{path}?t={app.TOKEN}&name=song.mp3", headers={"Host": "127.0.0.1:5999"}, **body)
+                job = app.jobs.pop()
+                app.work.get()
+                assert got.status_code == 200 and got.get_json()["id"] == job["id"], (path, got.status_code)
+        finally:
+            for n, v in keep.items():
+                setattr(app, n, v)
+
+
+def test_killfeed_twice():
+    """The page asks for a video twice at once, as after two quick changes: the killfeed it needs is made once."""
+    import app
+    keep, failures, both = app.PREVIEW, [], threading.Barrier(2)
+
+    def ask(clip):
+        both.wait()
+        try:
+            app.feed(clip, False)
+        except Exception as error:
+            failures.append(error)
+    me, csdm.steam_id = csdm.steam_id, lambda: ME
+    with tempfile.TemporaryDirectory() as tmp:
+        app.PREVIEW = Path(tmp)
+        try:
+            for n in range(20):
+                threads = [threading.Thread(target=ask, args=({"id": str(n), "feed": []},)) for _ in range(2)]
+                [thread.start() for thread in threads]
+                [thread.join() for thread in threads]
+        finally:
+            app.PREVIEW, csdm.steam_id = keep, me
+    assert not failures, failures[0]
+
+
+def test_hide_from_friends():
+    """A recording hides who is Online, which is also who never changed their status, and leaves everyone else alone."""
+    names, said = ("STEAM", "HIDDEN", "steam_id", "_steam_status"), []
+    keep = {n: getattr(csdm, n) for n in names}
+    with tempfile.TemporaryDirectory() as tmp:
+        csdm.STEAM, csdm.HIDDEN, csdm.steam_id, csdm._steam_status = Path(tmp), Path(tmp) / "hidden", lambda: "76561197960265729", said.append
+        prefs = Path(tmp) / "userdata/1/config/localconfig.vdf"
+        prefs.parent.mkdir(parents=True)
+        try:
+            for saved, hides in (('"friends" {}', True), (r'"{\"ePersonaState\":1,\"a\":\"\"}"', True), (r'"{\"ePersonaState\":3}"', False), (r'"{\"ePersonaState\":7}"', False)):
+                prefs.write_text(saved)
+                csdm.hide_from_friends()
+                assert (said == ["invisible"]) == csdm.HIDDEN.exists() == hides, saved
+                said.clear()
+                csdm.HIDDEN.unlink(missing_ok=True)
+        finally:
+            for n, v in keep.items():
+                setattr(csdm, n, v)
+
+
 def test_end_recording():
     """Cancelling a recording ends CS2 and the ffmpeg that makes clips of it, and no other ffmpeg."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -1732,6 +1795,9 @@ def test_light():
         assert glow[y, x + 66].sum() > was[y, x + 66].sum() + 60 and np.abs(glow[y, 120] - was[y, 120]).max() <= 2
         assert shine[y, 120].sum() > was[y, 120].sum() + 60
         assert clear[y, 120].sum() > was[y, 120].sum() + 20 and clear[y, 145].sum() < was[y, 145].sum()
+        # the same after a tone, which hands the picture over in RGB
+        tone, lit = edit.PRESETS["cinematic"]["color"], edit.light({**plain, "glow": 1, "shine": 1, "clarity": 1}, vertical)
+        assert np.abs(filtered(picture, f"{tone},{lit}")[5, 5] - filtered(picture, tone)[5, 5]).max() <= 2
 
 
 def test_record_again():

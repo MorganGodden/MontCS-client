@@ -66,7 +66,6 @@ CAMERAS = DATA / "cam-actions.json"  # camera moves and game settings for the ne
 GAME = DATA / "game.json"  # how CS2 should look while it records (game.CHOICES), as the setup window sets it
 TICK = 64
 FPS = 120
-SILENT = "CS2-montage-silent"
 GB_PER_SECOND = 1.0  # measured: 0.95 GB of raw frames per recorded second at 1080p120
 LATE = 4  # measured: recordings show and play everything this many ticks earlier than the demo says
 SPLIT_GAP, LEAD, TAIL = 6 * TICK, 3 * TICK, 2 * TICK
@@ -258,10 +257,6 @@ def restore_settings():
     if HIDDEN.exists() and steam_running():  # otherwise once it is: this would open it
         _steam_status("online")
         HIDDEN.unlink()
-    modules = subprocess.run(["pactl", "list", "short", "modules"], capture_output=True, text=True).stdout
-    for line in modules.splitlines():
-        if "sink_name=cs2montage" in line:
-            subprocess.run(["pactl", "unload-module", line.split()[0]])
     return True
 
 
@@ -299,10 +294,12 @@ def _steam_status(status):
 
 
 def hide_from_friends():
-    """Appear offline while CS2 records, so friends do not see a game. Only from Online: other choices are the user's."""
+    """Appear offline while CS2 records, so friends do not see a game. Only from Online: other choices are the user's.
+    Steam saves no status until it is changed once: until then it is Online."""
     prefs = (STEAM / f"userdata/{int(steam_id()) - 76561197960265728}/config/localconfig.vdf").read_text()
     # shortcut: Steam saves the status a little after it changes, so a change made seconds ago can be missed.
-    if re.search(r'ePersonaState\\?":1\b', prefs):
+    status = re.search(r'ePersonaState\\?":(\d+)', prefs)
+    if not status or status[1] == "1":
         HIDDEN.touch()
         _steam_status("invisible")
 
@@ -338,7 +335,9 @@ def write_launcher(size=(1920, 1080)):
     HEADLESS.write_text(f'#!/bin/sh\nMONTCS_DATA={shlex.quote(str(DATA))} {shlex.join(ENGINE)} inject '
                         f'>>"{DATA / "inject.log"}" 2>&1\n'
                         # Steam's runtime shows CS2 only some of the disk: also the folder picked for the demos
-                        f'export PRESSURE_VESSEL_FILESYSTEMS_RO={shlex.quote(str((DATA / "demos").resolve()))}\n{game}\n')
+                        f'export PRESSURE_VESSEL_FILESYSTEMS_RO={shlex.quote(str((DATA / "demos").resolve()))}\n'
+                        # csdm turns CS2's volume up to 100%: this plays it nowhere, and the recording still has it
+                        f'export SDL_AUDIO_DRIVER=dummy\n{game}\n')
     HEADLESS.chmod(0o755)
     _use_headless(True)
     return True
@@ -656,9 +655,6 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
     config_file = out / "config.json"
     config_file.write_text(json.dumps(config))
 
-    # csdm forces the game volume to 100%. Play it into a silent output; the recording is not affected.
-    sink = subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=cs2montage",
-                           f"sink_properties=device.description={SILENT}"], capture_output=True, text=True)
     backup_settings()
     begun, asked = 0, None
 
@@ -682,9 +678,6 @@ def _record_batch(demo, player, shots, tracks, fps=FPS, size=(1920, 1080), setti
         if planned:
             CAMERAS.write_text(json.dumps({"actions_file": f"{config['demoPath']}.json", "sequences": planned}))
         hide_from_friends()
-        convars = cfg_dir() / "cs2_machine_convars.vcfg"
-        if sink.returncode == 0 and convars.exists():  # the backup undoes this
-            convars.write_text(re.sub(r'("sound_device_override[^"]*"\s+)"[^"]*"', rf'\1"{SILENT}"', convars.read_text()))
         run_csdm("video", "--config-file", str(config_file), look=look)
         if planned and CAMERAS.exists():  # inject() removes it once they are in: this is not what was asked for
             raise RuntimeError(f"The camera moves and game settings did not reach CS2. The reason is in {DATA / 'inject.log'}")
