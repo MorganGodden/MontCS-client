@@ -59,9 +59,9 @@ Contents: [Principles](#principles) · [Layout](#layout) · [The sentence](#the-
 
 ### Window sizes
 
-- The default window is 1360×900 and the smallest is 720×560 (`src-tauri/tauri.conf.json`). Check every change at
+- The default window is 1360×900, or smaller to fit the screen's work area (`fitting` in `src-tauri/src/main.rs`), and the smallest is 720×560 (`src-tauri/tauri.conf.json`). Check every change at
   1360×900, 1920×1080 and 720×560.
-- The setup window opens at 960×640, or smaller to fit the screen's work area, and is never smaller than 760×540
+- The setup window opens at 960×640, or smaller in the same way, and is never smaller than 760×540
   (`open_setup` in `src-tauri/src/main.rs`). Check it at both. Under 900px wide it leaves out the "Your defaults"
   kicker, and under 860px the columns pad 24.
 - Under 1100px wide, the column narrows to 360px and pads 32; the sentence drops to 40px and a clip's headline to 32.
@@ -219,7 +219,7 @@ Preset, Speed, Effects, Transitions, Gun cam, Game, Clips, Finish. There is no s
 - **Examples change only when something is picked.** Pointing at an option or scrolling never
   changes or restarts one, here or in the preset editor. Examples are short 16:9 loops of one sample clip (a
   transition it does not offer uses another that does), rendered by MontCS
-  itself (`utils/examples.ts` names them, `scripts/examples.py` makes them; they are files in `data/examples`). One that is missing shows a card that says
+  itself (`utils/examples.ts` names them, `scripts/examples.py` makes them; they are files in `examples/`, and come with the app). One that is missing shows a card that says
   "Not on this PC yet", never other footage. They play silently and by themselves, with a pause button (Lucide, with a
   tooltip); with reduced motion they wait to be played. Where a page shows many at once (Effects, Transitions) they are
   drawn from one still image each with all its pictures (`ExampleLoop`), never a video each: WebKitGTK takes seconds and

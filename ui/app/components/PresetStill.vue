@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A preset drawn on one still picture of the sample clip, as it is being set (DESIGN.md, Presets): its colour, light, clarity
 // and dark corners, as an export has them (utils/light.js). What moves, and sharpening, has loops instead (ExampleVideo).
-// The picture is data/examples/still.jpg (scripts/examples.py); without it, a card says so. Over it goes the killfeed as an
+// The picture is examples/still.jpg (scripts/examples.py); without it, a card says so. Over it goes the killfeed as an
 // export in 16:9 has it at that moment (still.json, still-plain.png and still-clans.png). close: move in on that.
 import { Still } from '~/utils/light.js'
 import { feedRows } from '~/utils/preview.js'

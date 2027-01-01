@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::Color;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, Monitor, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
@@ -193,6 +193,19 @@ fn open_sign_in(app: &AppHandle) {
     }
 }
 
+/// The size a window opens at: `most`, or what the screen has room for beside its panels and the title bar (a small laptop
+/// at 125% has about 614 points of height). On Wayland nothing else makes it fit: KDE left the timeline below the screen.
+fn fitting(app: &AppHandle, most: (f64, f64), least: (f64, f64)) -> LogicalSize<f64> {
+    let width = |screen: &Monitor| screen.size().to_logical::<f64>(screen.scale_factor()).width;
+    // shortcut: on Wayland none is the primary one and nobody says on which it opens, so the widest; on a smaller one
+    // beside it the window can still be too large. Fit it again once it is shown (current_monitor) if that comes up.
+    let widest = || app.available_monitors().ok()?.into_iter().max_by(|a, b| width(a).total_cmp(&width(b)));
+    let Some(screen) = app.primary_monitor().ok().flatten().or_else(widest) else { return LogicalSize::new(most.0, most.1) };
+    let room = screen.work_area().size.to_logical::<f64>(screen.scale_factor());
+    // 96: the title bar, and the desktop's panel, which Wayland counts as room
+    LogicalSize::new((room.width - 32.0).clamp(least.0, most.0), (room.height - 96.0).clamp(least.1, most.1))
+}
+
 /// The medium window that sets the defaults for every video, in place of the main one. The page shows it when its
 /// window is "setup".
 fn open_setup(app: &AppHandle) {
@@ -205,20 +218,11 @@ fn open_setup(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
-    // 960x640, or what the screen has room for (a small laptop at 125% has about 614 points of height), and never
-    // under 760x540, where the page still fits: its columns scroll, and its example shrinks to the space left.
-    let (width, height) = app
-        .primary_monitor()
-        .ok()
-        .flatten()
-        .map(|screen| {
-            let room = screen.work_area().size.to_logical::<f64>(screen.scale_factor());
-            ((room.width - 32.0).clamp(760.0, 960.0), (room.height - 48.0).clamp(540.0, 640.0))
-        })
-        .unwrap_or((960.0, 640.0));
+    // never under 760x540, where the page still fits: its columns scroll, and its example shrinks to the space left
+    let size = fitting(app, (960.0, 640.0), (760.0, 540.0));
     let made = WebviewWindowBuilder::new(app, "setup", WebviewUrl::default())
         .title("Set up MontCS")
-        .inner_size(width, height)
+        .inner_size(size.width, size.height)
         .min_inner_size(760.0, 540.0)
         .resizable(true)
         .maximizable(false)
@@ -455,6 +459,10 @@ fn main() {
                 add_tray(&handle)?;
             } else {
                 log::warn!("no tray icon: libayatana-appindicator3 is not installed");
+            }
+            if let (Some(main), Some(made)) = (app.get_webview_window("main"), app.config().app.windows.first()) {
+                let least = (made.min_width.unwrap_or_default(), made.min_height.unwrap_or_default());
+                main.set_size(fitting(&handle, (made.width, made.height), least))?;
             }
             // the window starts hidden (tauri.conf.json); a start at login leaves it so. Not signed in: the sign-in window.
             if !std::env::args().any(|arg| arg == BACKGROUND_ARG) {

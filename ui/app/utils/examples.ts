@@ -1,4 +1,4 @@
-// The example loops the setup window and the preset editor play, by name: data/examples/<name>.mp4 with its first picture,
+// The example loops the setup window and the preset editor play, by name: examples/<name>.mp4 with its first picture,
 // <name>.jpg (ExampleVideo), or, for pair- and move-, one image with all its pictures, <name>.webp (ExampleLoop).
 // Each is a few seconds of one sample clip, 16:9, rendered by MontCS itself with one thing changed, so it shows what
 // an export does; still.jpg is one untouched picture of it, which PresetStill draws a preset and the killfeed (still.json) on. scripts/examples.py makes them; the README lists them all (EXAMPLES below).
